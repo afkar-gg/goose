@@ -11,9 +11,9 @@
     "test:real": "node --env-file-if-exists=.env scripts/live-check.js"
   },
   "dependencies": {
-    "@napi-rs/canvas": "^1.0.9",
-    "chart.js": "^4.5.1",
-    "discord.js": "^14.17.3"
+    "@napi-rs/canvas": "^1.2.1",
+    "chart.js": "^4.6.3",
+    "discord.js": "^14.28.1"
   },
   "license": "MIT",
   "engines": {
