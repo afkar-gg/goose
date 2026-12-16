@@ -22,7 +22,7 @@ Selected functions by subsystem. See [Architecture](ARCHITECTURE.md) for the mai
 
 - `/stats` and `<prefix>stats` are public commands that report CPU time, RAM, WebSocket latency, uptime, and server count.
 - `/translate` and `<prefix>translate` (alias `<prefix>tr`) translate slang, idioms, and natural phrasing directly or from referenced messages.
-- `/ai <prompt> [attachment]` works in servers and DMs. Sessions are kept in memory for 30 minutes.
+- `/ai <prompt> [attachment]` works in servers and DMs. Reply IDs expire after two minutes. Prompts are not stored in sessions.
 - `/search <query>` and the **Ask-Goose** message app also work in servers and DMs.
 - Skills get a tool use policy so the model calls them without being asked. `/ai` and Ask-Goose can use skills too.
 - `/summarize` works in servers only and uses the summarize route from `/airouting`.
@@ -32,13 +32,13 @@ Selected functions by subsystem. See [Architecture](ARCHITECTURE.md) for the mai
 - `/ls` replaces the separate key and model list commands.
 - API key alerts go to the creator by DM without mentions.
 - Enhanced `<prefix>exit`: supports `s.exit list`, `s.exit add <serverId> [--leave]`, `s.exit remove <serverId>`, `s.exit auto <on|off|status>`, `s.exit toggle [serverId]`, with toggleable auto-exit on server join.
-- Server AI debug: `<prefix>debug show` / `<prefix>dbg show` displays what the bot is thinking (`<think>` reasoning), executed skill(s), provider/model, and diagnostics for the current server.
+- Server AI debug is off by default. When enabled it shows only provider, model, timing and skill names for up to two minutes.
 - Skill execution uses a standard hourglass reaction.
 - Real environment testing: dedicated test runner (`npm run test:real` / `scripts/live-check.js`) validating live Discord Gateway connectivity, permissions, message roundtrip, reactions, and clean teardown on a target server.
 - `<prefix>testbot <bot_token> [guild_id]` (alias `<prefix>tb`): creator/whitelist command for testing any bot token environment directly in the server without VPS access, automatically deleting the caller's message for token security and reporting connection/permission results.
 - `<prefix>servers` no longer includes invite links. `<prefix>getinvite <serverId>` is creator-only and retrieves an invite for one specified server.
 - Presence rotates between the dynamic `<server count> servers` activity and `Goose`; maintenance mode sets Discord status to idle.
-- Global `/say` moderation logs include a moderator-only **Show user ID** button. Say draft content is retained only in memory for its five-minute confirmation TTL, then cleared; the bot does not persist say content outside Discord. First-time `/say` users receive an ephemeral Discord Component v2 Terms of Service agreement prompt (linking to `TERMS_URL` when configured with Acceptable Use reminders) that must be accepted before using the command.
+- Global `/say` moderation logs include a moderator-only **Show user ID** button. Say draft content is retained only in memory for its two-minute confirmation TTL, then cleared; the bot does not persist say content outside Discord. First-time `/say` users receive an ephemeral Discord Component v2 Terms of Service agreement prompt (linking to `TERMS_URL` when configured with Acceptable Use reminders) that must be accepted before using the command.
 - Per-server AI limits: `/ai-limit set|reset|view <server> [amount]`, `/ai-unlimited add|remove|check <server>`, and `/ai-usage` manage and inspect daily per-guild AI request limits (see `docs/AI_MECHANISM.md` "Per-Server AI Usage Limits").
 - Gemini media engine: `<prefix>addapi` / `<prefix>addgm` accept Google Gemini keys (`AQ.` or `AIza` prefixed) stored as `geminiApiKeys`; `<prefix>lsgm` lists them and `<prefix>rmgm` removes them. When a Gemini key is configured, image/gif/video/audio/pdf attachments are analyzed through the official Gemini API (`geminiMediaService.js`) and fed to the model as caption/OCR context, falling back to the Groq/HuggingFace still-image pipeline otherwise (see `docs/AI_MECHANISM.md` "Context Assembly").
 
@@ -150,7 +150,6 @@ Selected functions by subsystem. See [Architecture](ARCHITECTURE.md) for the mai
 | `pruneRateLimitBuckets()` | `(buckets, maxAgeMs) → void` | Purges expired rate limit timestamps and deletes empty user buckets |
 | `pruneProviderOutages()` | `(outages, maxAgeMs) → void` | Cleans up stale guild outage records |
 | `onGuildCreate()` | `(guild) → void` | Handles guild join events |
-| `uploadAiDebugLoadstring()` | `(payload) → void` | Stub for debug loadstring upload |
 
 ### Exported
 
@@ -362,7 +361,6 @@ Selected functions by subsystem. See [Architecture](ARCHITECTURE.md) for the mai
 | `safeReplyTracked()` | `(message, payload, source) → Promise<Message\|null>` | Safe tracked reply |
 | `fetchReferenceMessage()` | `(message) → Promise<Message\|null>` | Fetches reference message |
 | `handleGroqQueueDebugCommand()` | `(message) → void` | Handles Groq queue debug command |
-| `uploadAiDebugLoadstring()` | `(payload) → void` | Stub for debug loadstring |
 
 ### `attachmentContext.js`
 
@@ -699,8 +697,7 @@ All config constants are also exported (e.g. `DISCORD_TOKEN`, `GROQ_API_KEY`, `A
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `extractThinking()` | `(text) → string` | Extracts `<think>`, `<analysis>`, or leading reasoning blocks from model output |
-| `recordServerAiDebug()` | `(guildId, data) → void` | Records server AI debug state in memory (thinking, skills, duration, error) |
+| `recordServerAiDebug()` | `(guildId, data) → void` | Keeps temporary operational metadata only |
 | `getServerAiDebug()` | `(guildId) → object\|null` | Retrieves recorded AI debug state for a server |
 | `clearServerAiDebug()` | `(guildId) → void` | Clears recorded AI debug state for a server |
 | `formatServerDebugOutput()` | `(guildId, guildCfg) → string` | Formats current server AI debug information, reasoning, and skills for Discord reply |

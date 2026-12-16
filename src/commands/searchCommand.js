@@ -45,7 +45,7 @@ function createSearchCommand({
     try {
       results = await performWebSearch(query);
     } catch (err) {
-      console.error('[search] lookup failed:', err?.message || err);
+      console.error('[search] lookup failed');
     }
     if (!Array.isArray(results) || results.length === 0) {
       await interaction.editReply({ content: `no results found for **${query}**`, allowedMentions: { parse: [] } }).catch(() => {});
@@ -65,7 +65,7 @@ function createSearchCommand({
       });
       answer = String(sanitizeOutput(extractCompletionText(raw).trim()) || '').slice(0, 1400);
     } catch (err) {
-      console.error('[search] answer failed:', err?.message || err);
+      console.error('[search] answer failed');
     }
 
     const sources = formatSources(results);

@@ -8,7 +8,7 @@ function buildHelpText(prefix, { includeAll = false } = {}) {
     {
       title: 'Works anywhere',
       items: [
-        ['/ai <prompt> [attachment]', 'ask Goose anything'],
+        ['/ai <prompt> [attachment]', 'ask Goose, reply within two minutes'],
         ['/search <query>', 'web search with sources'],
         ['Ask-Goose', 'reply to a message from its Apps menu'],
         ['/translate <target> <text>', 'translate text'],
@@ -17,7 +17,7 @@ function buildHelpText(prefix, { includeAll = false } = {}) {
         ['/help', 'show this command list'],
         ['/version', 'show the bot version'],
         ['/stats', 'show bot stats'],
-        ['/presence <optout|enable|status>', 'manage presence tracking on community dashboards'],
+        ['/presence <optout|optin|status|dashboard>', 'control inclusion in live server counts'],
       ],
     },
     {
@@ -40,7 +40,7 @@ function buildHelpText(prefix, { includeAll = false } = {}) {
         ['/websearch <enable|disable|status>', 'toggle web search'],
         ['/weao <on|off|toggle|status>', 'toggle WEAO'],
         ['/maintenance <status|on|off> [message]', 'set maintenance mode'],
-        ['/setkey <provider> <key>', 'set a server API key'],
+        ['/setkey <provider> <key>', 'save an encrypted server key'],
         ['/removekey', 'remove the server API key'],
         ['/keystatus', 'check the server API key'],
         ['/ai-usage', 'check AI usage'],
@@ -49,7 +49,7 @@ function buildHelpText(prefix, { includeAll = false } = {}) {
     {
       title: 'Moderation',
       items: [
-        ['/say', 'send a protected bot message'],
+        ['/say', 'confirm within two minutes, mentions require a server review channel'],
         ['/disable <command>', 'toggle a command'],
       ],
     },
@@ -73,7 +73,7 @@ function buildHelpText(prefix, { includeAll = false } = {}) {
         ['/botstatus <action> [text]', 'set the bot status'],
         ['/airouting', 'AI provider routing'],
         ['/rawmode <on|off|toggle|status>', 'toggle raw AI mode'],
-        ['/debug <on|off|toggle|status|show>', 'AI debug mode'],
+        ['/debug <on|off|toggle|status|show>', 'server admins can enable temporary diagnostics'],
         ['/leaderboard', 'toggle the leaderboard here'],
         ['/botreply <enabled> <channel>', 'let the AI reply to bots'],
         ['/setglog <ai|modactions|error> [channel]', 'set global log channels'],

@@ -1,5 +1,6 @@
 const {
   Client,
+  Options,
   GatewayIntentBits,
   Partials,
   PermissionsBitField,
@@ -12,6 +13,7 @@ const {
 const {
   loadConfig,
   saveConfig,
+  removeGuildData,
   getGuildConfig,
   maskApiKey,
   hasCreatorWhitelistAccess,
@@ -583,7 +585,7 @@ async function sendCreatorDm(client, config, content) {
     const sent = await target
       .send({ content: String(content || "").slice(0, 2000), allowedMentions: { parse: [] } })
       .catch((err) => {
-        console.error("Creator DM alert failed:", err?.message || err);
+        console.error("Creator DM alert failed");
         return null;
       });
     return !!sent;
@@ -683,6 +685,11 @@ function createBot() {
   aiLimits.ensureLimits();
 
   const client = new Client({
+    makeCache: Options.cacheWithLimits({
+      MessageManager: 0,
+      PresenceManager: 0,
+      GuildMemberManager: { maxSize: 0, keepOverLimit: member => member.id === member.client.user?.id },
+    }),
     intents: [
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMembers,
@@ -694,6 +701,11 @@ function createBot() {
     partials: [Partials.Channel],
   });
   client.__config = config;
+  const dashboard = require("./services/presenceDashboard").createPresenceDashboard(config);
+  client.presenceDashboard = dashboard;
+  client.on("presenceUpdate", (_, presence) => dashboard.update(presence));
+  const presenceTimer = setInterval(dashboard.prune, 10_000);
+  presenceTimer.unref();
 
   const responseLeaderboard = createResponseLeaderboardService({
     client,
@@ -882,10 +894,6 @@ function createBot() {
     return chain;
   }
 
-  function uploadAiDebugLoadstring() {
-    return null;
-  }
-
   async function processExpiredTempBans() {}
 
   async function getGuildInviteUrl(guild) {
@@ -997,6 +1005,7 @@ function createBot() {
   let onInteractionCreate;
   let onAdminInteraction;
   let pruneAiSlashSessions = () => {};
+  let forgetAiSessions;
   let onReady;
   let inferenceSubsystem;
   let pollGroqKeyQueue = () => {};
@@ -1290,14 +1299,13 @@ function createBot() {
       trackBotMessage,
       withTimeout,
       recordAiResponse: responseLeaderboard.recordResponse,
-      uploadAiDebugLoadstring,
       logErrorToGlobalLog,
     });
 
     const runAiChat = createChatOrchestrator({
       execute: handleAiChat,
       onError: async (err, { message } = {}) => {
-        console.error("[handleAiChat] unhandled error:", err);
+        console.error("[handleAiChat] unhandled error");
         logErrorToGlobalLog({ client, config, error: err, context: "ai-chat-unhandled", source: "aiChat" }).catch(() => {});
         if (AI_FORCE_VISIBLE_REPLY && message) {
           await safeReplyTracked(
@@ -1578,6 +1586,7 @@ function createBot() {
       },
     });
     pruneAiSlashSessions = () => aiSlashCommand.prune();
+    forgetAiSessions = aiSlashCommand.forgetGuild;
 
     onInteractionCreate = createInteractionCreateHandler({
       pendingApiListPanels,
@@ -1682,13 +1691,21 @@ function createBot() {
   registerClientEvents({
     client,
     onError: (err) => {
-      console.error("[discord client error]", err);
+      console.error("[discord client error]");
       logErrorToGlobalLog({ client, config, error: err, context: "discord client error", source: "client" }).catch(() => {});
     },
     onReady,
     onMessageCreate: (msg) => onMessageCreate(msg),
     onInteractionCreate: (interaction) => onAdminInteraction(interaction),
     onGuildCreate,
+    onGuildDelete(guild) {
+      if (!guild?.id) return;
+      dashboard.forgetGuild(guild.id);
+      forgetAiSessions(guild.id);
+      require("./services/aiDebugStateService").clearServerAiDebug(guild.id);
+      markWelcomed(guild.id, false);
+      removeGuildData(config, guild.id);
+    },
   });
 
   function addGroqApiKey(keyRaw = "") {
@@ -1727,7 +1744,7 @@ function createBot() {
     await client.login(TOKEN);
     if (adminBot) {
       await adminBot.start().catch((err) => {
-        console.error('[admin bot] Login failed:', err?.message || err);
+        console.error('[admin bot] Login failed');
       });
     }
   }

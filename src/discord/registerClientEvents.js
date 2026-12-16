@@ -5,6 +5,7 @@ function registerClientEvents({
   onMessageCreate,
   onInteractionCreate,
   onGuildCreate,
+  onGuildDelete,
 } = {}) {
   if (!client) throw new Error('registerClientEvents requires client');
 
@@ -22,6 +23,10 @@ function registerClientEvents({
 
   if (typeof onInteractionCreate === 'function') {
     client.on('interactionCreate', onInteractionCreate);
+  }
+
+  if (typeof onGuildDelete === 'function') {
+    client.on('guildDelete', onGuildDelete);
   }
 
   if (typeof onGuildCreate === 'function') {

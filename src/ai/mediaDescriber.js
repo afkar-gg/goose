@@ -31,7 +31,7 @@ function createMediaDescriber({
         const result = splitCaptionAndOcr(await run(key));
         if (result.caption || result.ocrText) return result;
       } catch (err) {
-        console.error(`[media describer] ${provider} failed:`, err?.message || err);
+        console.error(`[media describer] ${provider} failed`);
       }
     }
     return null;

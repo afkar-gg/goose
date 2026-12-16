@@ -1787,7 +1787,7 @@ test('corrupted bot reply is suppressed from chat context before prompt build', 
   assert.equal(capturedUserContent.includes('[previous bot reply omitted: corrupted output]'), true);
 });
 
-test('guild debug mode uploads debug payload without success log embeds', async () => {
+test('guild diagnostics never upload prompts or responses', async () => {
   const logEmbeds = [];
   const uploadPayloads = [];
 
@@ -1840,18 +1840,8 @@ test('guild debug mode uploads debug payload without success log embeds', async 
     stickers: { size: 0 },
   }, {});
 
-  assert.equal(uploadPayloads.length, 1);
-  assert.deepEqual(uploadPayloads[0].inferenceProviders, ['huggingface', 'groq']);
-  assert.equal(uploadPayloads[0].selectedProvider, 'huggingface');
-  assert.equal(Array.isArray(uploadPayloads[0].providerAttempts), true);
-  assert.equal(uploadPayloads[0].providerAttempts.length, 1);
-  assert.equal(uploadPayloads[0].providerAttempts[0].provider, 'huggingface');
-  assert.equal(uploadPayloads[0].providerAttempts[0].success, true);
-
+  assert.equal(uploadPayloads.length, 0);
   assert.equal(logEmbeds.length, 0);
-  assert.equal(uploadPayloads[0].guildId, undefined);
-  assert.equal(uploadPayloads[0].userId, undefined);
-  assert.equal(uploadPayloads[0].guildName, 'Guild One');
 });
 
 test('huggingface primary auth error does not fallback to groq when hf is primary', async () => {
@@ -1973,15 +1963,7 @@ test('huggingface-first only falls back to groq after huggingface keys are exhau
   assert.equal(hfCalls, 2);
   assert.equal(groqCalls, 1);
   assert.deepEqual(sent, ['groq fallback answer']);
-  assert.equal(uploadPayloads.length, 1);
-  assert.equal(uploadPayloads[0].selectedProvider, 'groq');
-  assert.equal(uploadPayloads[0].providerAttempts.length, 2);
-  assert.equal(uploadPayloads[0].providerAttempts[0].provider, 'huggingface');
-  assert.equal(uploadPayloads[0].providerAttempts[0].exhausted, true);
-  assert.equal(uploadPayloads[0].providerAttempts[0].success, false);
-  assert.equal(uploadPayloads[0].providerAttempts[0].attemptedKeys, 2);
-  assert.equal(uploadPayloads[0].providerAttempts[1].provider, 'groq');
-  assert.equal(uploadPayloads[0].providerAttempts[1].success, true);
+  assert.equal(uploadPayloads.length, 0);
   assert.equal(hfAttemptLogs.length, 2);
   assert.match(hfAttemptLogs[0], /switching to next HF key/i);
   assert.match(hfAttemptLogs[1], /all HF keys\/models exhausted/i);
@@ -2338,8 +2320,8 @@ test('createAiChatHandler reacts with loading during skill execution and records
   assert.ok(reactionAdded, 'Loading reaction should be added on skill execution');
   assert.equal(reactionRemoved, true, 'Loading reaction should be cleaned up after response');
   assert.ok(serverDebug, 'Server debug entry should be recorded');
-  assert.equal(serverDebug.guildId, 'g-test-debug');
-  assert.equal(serverDebug.thinking, 'thinking deeply');
+  assert.deepEqual(Object.keys(serverDebug).sort(), ['durationMs', 'model', 'provider', 'skillsUsed', 'timestamp']);
+  assert.equal(serverDebug.skillsUsed[0].args, undefined);
   assert.ok(serverDebug.skillsUsed.some((s) => s.name === 'discord_context'));
 });
 
@@ -2368,7 +2350,7 @@ test('ai failure causing maintenance reply logs error to global log with bypassR
     content: 'hello world',
     author: { id: 'u1', tag: 'user#0001' },
     channel: { id: 'c1', isTextBased: () => true },
-    guild: { id: 'g1', name: 'Test Guild' },
+    guild: { id: 'disabled-debug', name: 'Test Guild' },
     attachments: { size: 0 },
     stickers: { size: 0 },
   }, {});
@@ -2377,7 +2359,9 @@ test('ai failure causing maintenance reply logs error to global log with bypassR
   assert.equal(globalLogCalls[0].context, 'ai-reply-failed');
   assert.equal(globalLogCalls[0].source, 'aiChat');
   assert.equal(globalLogCalls[0].bypassRateLimitCheck, true);
-  assert.equal(globalLogCalls[0].error.message, '500 internal error');
+  assert.equal(globalLogCalls[0].error.message, 'AI request failed');
+  assert.equal(globalLogCalls[0].extraFields, undefined);
+  assert.equal(require('../src/services/aiDebugStateService').getServerAiDebug('disabled-debug'), null);
 });
 
 test('groq rotates to next available key when the first key is 429 rate limited', async () => {

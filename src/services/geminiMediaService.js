@@ -1,3 +1,4 @@
+const { inferenceRequest } = require('./inferenceRequest');
 const GEMINI_MEDIA_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 const DEFAULT_GEMINI_MEDIA_MODEL = 'gemini-3.6-flash';
 
@@ -57,9 +58,8 @@ async function geminiMediaAnalyze({
 
   let res;
   try {
-    res = await fetch(url, {
+    res = await inferenceRequest('gemini', url, {
       method: 'POST',
-      redirect: 'error',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify(payload),
       signal: controller.signal,

@@ -1,3 +1,4 @@
+const { inferenceRequest } = require('./inferenceRequest');
 const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 const GROQ_CHAT_RETRY_CONFIG = Object.freeze({
@@ -12,8 +13,8 @@ const { parseOpenAiText } = require('../utils/openai');
 const { sleep } = require('../utils/time');
 const { computeRetryDelayMs } = require('../utils/retry');
 
-function logGroqDebug(event, details = {}) {
-  console.error(`[groq] ${event}`, details);
+function logGroqDebug(event) {
+  console.error(`[groq] ${event}`);
 }
 
 function isRetryableChatError(err) {
@@ -85,7 +86,7 @@ async function groqChatCompletion({
 
     let res;
     try {
-      res = await fetch(GROQ_CHAT_URL, {
+      res = await inferenceRequest('groq', GROQ_CHAT_URL, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -311,7 +312,7 @@ async function runVisionPrompt({
   const dataUrl = `data:${safeMime};base64,${imageBuffer.toString('base64')}`;
 
   try {
-    const res = await fetch(GROQ_CHAT_URL, {
+    const res = await inferenceRequest('groq', GROQ_CHAT_URL, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,

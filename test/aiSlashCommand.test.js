@@ -62,6 +62,8 @@ test('reply button opens a modal and the modal continues the same conversation',
   const followUp = slashInteraction('');
   Object.assign(followUp, {
     customId: modal.custom_id,
+    client: { user: { id: 'bot' } },
+    message: { author: { id: 'bot' }, content: first.edits[0].content },
     isButton: () => false,
     isModalSubmit: () => true,
     fields: { getTextInputValue: (id) => (id === AI_SLASH_REPLY_INPUT_ID ? 'second question' : '') },
@@ -69,8 +71,7 @@ test('reply button opens a modal and the modal continues the same conversation',
   await ai.handleComponent(followUp);
 
   const history = calls[1].map((message) => message.content);
-  assert.ok(history.includes('tester: first question'));
-  assert.ok(history.includes('answer 1'));
+  assert.ok(history.includes(first.edits[0].content));
   assert.match(followUp.edits[0].content, /answer 2/);
 });
 
@@ -97,7 +98,7 @@ test('sessions are pruned after the TTL so memory stays bounded', async () => {
   await ai.handleSlash(slashInteraction('a'));
   await ai.handleSlash(slashInteraction('b'));
   assert.equal(ai.sessionCount(), 2);
-  clock += 31 * 60_000;
+  clock += 120_000;
   ai.prune();
   assert.equal(ai.sessionCount(), 0);
 });

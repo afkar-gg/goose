@@ -20,12 +20,13 @@ function hasBeenWelcomed(guildId) {
 
 // Discord replays guildCreate for every guild on startup, so without this the
 // welcome embed would repost on every restart.
-function markWelcomed(guildId) {
+function markWelcomed(guildId, joined = true) {
   if (!guildId) return;
   const id = String(guildId);
   const guildIds = readWelcomedGuilds();
-  if (guildIds.includes(id)) return;
-  guildIds.push(id);
+  if (guildIds.includes(id) === joined) return;
+  if (joined) guildIds.push(id);
+  else guildIds.splice(guildIds.indexOf(id), 1);
   try {
     fs.mkdirSync(path.dirname(WELCOMED_FILE), { recursive: true });
     fs.writeFileSync(WELCOMED_FILE, JSON.stringify({ guildIds }, null, 2), 'utf8');

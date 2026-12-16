@@ -1,3 +1,4 @@
+const { inferenceRequest } = require('./inferenceRequest');
 const { GEMINI_API_KEY, GEMINI_CHAT_MODEL } = require('./runtimeConfig');
 const CHAT_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const DEFAULT_GEMINI_MODEL = GEMINI_CHAT_MODEL || 'gemini-3.6-flash';
@@ -76,8 +77,7 @@ async function geminiChatCompletion({
 
     let res;
     try {
-      res = await fetch(CHAT_URL, {
-        redirect: 'error',
+      res = await inferenceRequest('gemini', CHAT_URL, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiKey}`,

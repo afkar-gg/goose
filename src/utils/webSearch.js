@@ -36,8 +36,8 @@ const FETCH_RETRY_CONFIG = Object.freeze({
   maxDelayMs: 600,
 });
 
-function logWebSearchEvent(event, details = {}) {
-  console.error(`[web-search] ${event}`, details);
+function logWebSearchEvent(event) {
+  console.error(`[web-search] ${event}`);
 }
 
 function isPrivateIpv4(ip) {

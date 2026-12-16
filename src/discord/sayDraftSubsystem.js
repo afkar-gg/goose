@@ -109,7 +109,7 @@ try {
   TextInputStyle = { Short: 1 };
 }
 
-const SAY_DRAFT_TTL_MS = 5 * 60_000;
+const SAY_DRAFT_TTL_MS = 120_000;
 const DISCORD_MESSAGE_CONTENT_LIMIT = 2000;
 
 function toFieldValue(value, optionsOrMaxLength = 1024) {
@@ -161,7 +161,7 @@ function createSayDraftSubsystem({
   }
 
   function isExpired(draft) {
-    return !draft || now() - draft.createdAt > ttlMs;
+    return !draft || now() - draft.createdAt >= ttlMs;
   }
 
   function buildRow(id, disabled = false) {
@@ -197,7 +197,7 @@ function createSayDraftSubsystem({
         color: disabled ? 0x5865f2 : 0x57f287,
         fields: [
           { name: 'Destination', value: `<#${draft.targetChannelId}> (\`${draft.targetChannelId}\`)`, inline: false },
-          { name: 'Text', value: toEmbedFieldValue(draft.content, { maxLength: 1024, fallback: '(empty)' }), inline: false },
+          { name: 'Text', value: disabled ? '(cleared)' : toEmbedFieldValue(draft.content, { maxLength: 1024, fallback: '(empty)' }), inline: false },
           { name: 'Reply to', value: replyText, inline: false },
         ],
         footer: { text: statusText },
@@ -271,14 +271,14 @@ function createSayDraftSubsystem({
 
   async function expireDraft(id) {
     const draft = pendingSayDrafts.get(id);
-    if (!draft || !isExpired(draft)) return;
+    if (!draft) return;
     pendingSayDrafts.delete(id);
 
+    discardDraft(draft);
     const message = await resolvePanelMessage(draft);
     if (message?.edit) {
       await message.edit(buildPayload(draft, 'Expired.', true)).catch(() => {});
     }
-    discardDraft(draft);
   }
 
   async function resolvePanelMessage(draft) {
@@ -296,6 +296,7 @@ function createSayDraftSubsystem({
     }
     if (isExpired(draft)) {
       pendingSayDrafts.delete(id);
+      discardDraft(draft);
       return { ok: false, reason: 'This say draft has expired.' };
     }
     return { ok: true, draft };
@@ -388,7 +389,6 @@ function createSayDraftSubsystem({
         reason: 'N/A',
         extraFields: [
           { name: 'Channel', value: `<#${target.channel.id}> (\`${target.channel.id}\`)`, inline: false },
-          { name: 'Text', value: toEmbedFieldValue(draft.content, { maxLength: 1024 }), inline: false },
           ...(draft.replyRef?.messageId ? [{ name: 'Reply to', value: `\`${draft.replyRef.messageId}\``, inline: false }] : []),
           { name: 'Reviewed', value: String(!!res.reviewed), inline: true },
         ],

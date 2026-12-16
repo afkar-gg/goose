@@ -399,6 +399,16 @@ function buildSlashCommands({ includeAdminCommands = false } = {}) {
     .setDescription("Manage your presence tracking preferences for community dashboards.")
     .addSubcommand((sub) =>
       sub
+        .setName("optin")
+        .setDescription("Include your activity in live presence counts.")
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("dashboard")
+        .setDescription("Show aggregate presence and activity counts for recent updates.")
+    )
+    .addSubcommand((sub) =>
+      sub
         .setName("optout")
         .setDescription("Opt out of presence tracking on community dashboards.")
     )

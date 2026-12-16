@@ -211,7 +211,7 @@ function createAiInferenceHelper(deps = {}) {
             });
           }
         } catch (err) {
-          console.warn(`[callAiInference] Guild BYOK (${byok.provider}) failed, falling back to default keys:`, err?.message || err);
+          console.warn(`[callAiInference] Guild BYOK (${byok.provider}) failed, falling back to default keys`);
         }
       }
     }
@@ -306,7 +306,7 @@ function createAiInferenceHelper(deps = {}) {
               console.warn(`[callAiInference] ${provider} reports exhausted credits, skipping it for ${CREDIT_COOLDOWN_MS / 60000} minutes`);
               break;
             }
-            console.warn(`[callAiInference] ${provider} (${model}) failed, trying next: ${err?.message || err}`);
+            console.warn(`[callAiInference] ${provider} (${model}) failed, trying next`);
           }
         }
       }

@@ -15,7 +15,7 @@ class DiscordContextSkill extends BaseSkill {
           },
           channel_id: {
             type: 'string',
-            description: 'Optional channel ID. Defaults to current channel if omitted.',
+            description: 'Only the current channel can be inspected.',
           },
           user_id: {
             type: 'string',
@@ -41,11 +41,9 @@ class DiscordContextSkill extends BaseSkill {
       return 'Inspection is only available inside Discord servers (guilds).';
     }
 
-    let targetChannel = currentChannel;
-    if (channel_id && guild?.channels?.cache) {
-      const cleanId = String(channel_id).replace(/[<#>]/g, '').trim();
-      const found = guild.channels.cache.get(cleanId);
-      if (found) targetChannel = found;
+    const targetChannel = currentChannel;
+    if (channel_id && String(channel_id).replace(/[<#>]/g, '').trim() !== currentChannel?.id) {
+      return 'Permission denied: only the current channel can be inspected.';
     }
 
     if (target === 'channel') {
@@ -86,8 +84,6 @@ class DiscordContextSkill extends BaseSkill {
         tag: targetMember.user?.tag || targetMember.user?.username || 'Unknown',
         displayName: targetMember.displayName || targetMember.user?.username || 'Unknown',
         isBot: !!targetMember.user?.bot,
-        joinedServerAt: targetMember.joinedAt ? targetMember.joinedAt.toISOString() : 'Unknown',
-        accountCreatedAt: targetMember.user?.createdAt ? targetMember.user.createdAt.toISOString() : 'Unknown',
         roles: roles.length > 0 ? roles : ['None'],
         isOwner: guild.ownerId === targetMember.id,
       };
@@ -98,15 +94,14 @@ class DiscordContextSkill extends BaseSkill {
         return 'Cannot fetch messages from this channel.';
       }
 
-      if (callerMember && typeof targetChannel.permissionsFor === 'function') {
-        try {
-          const callerPerms = targetChannel.permissionsFor(callerMember);
-          if (callerPerms && (!callerPerms.has('ViewChannel') || !callerPerms.has('ReadMessageHistory'))) {
-            return 'Permission denied: You do not have permission to view message history in that channel.';
-          }
-        } catch {
-          // Ignore permission inspection failures
-        }
+      let permissions;
+      try {
+        if (callerMember) permissions = targetChannel.permissionsFor(callerMember);
+      } catch {
+        return 'Permission denied: cannot verify channel permissions.';
+      }
+      if (!permissions?.has('ViewChannel') || !permissions.has('ReadMessageHistory')) {
+        return 'Permission denied: cannot read message history in this channel.';
       }
 
       const clampedLimit = Math.max(1, Math.min(10, Number(limit) || 5));

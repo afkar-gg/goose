@@ -151,6 +151,11 @@ function createInteractionCreateHandler({
     const guildCfg = isGuildInteraction ? getGuildConfig(config, interaction.guildId) : null;
     const prefix = isGuildInteraction ? (guildCfg.prefix || DEFAULT_PREFIX) : DEFAULT_PREFIX;
 
+    if (interaction.commandName === 'presence' && interaction.options?.getSubcommand?.(false) === 'optout') {
+      const { handlePresenceSlash } = require('../commands/presenceCommand');
+      return handlePresenceSlash(interaction, config, { replyInteraction });
+    }
+
     if (isUserAiBlacklisted(config, guildCfg, interaction.user?.id)) {
       if (typeof interaction.reply === 'function' && !interaction.replied && !interaction.deferred) {
         await replyInteraction(interaction, {
@@ -777,7 +782,7 @@ function createInteractionCreateHandler({
           replyCommand: (_fakeMsg, payload) => replyInteraction(interaction, payload, allowedMentionsSafe),
         });
       } catch (err) {
-        console.error('Failed to run Translate-Message context menu:', err);
+        console.error('Failed to run Translate-Message context menu');
         await interaction.editReply('Failed to translate that message.').catch(() => {});
       }
       return;
@@ -1460,7 +1465,6 @@ function createInteractionCreateHandler({
           reason: 'N/A',
           extraFields: [
             { name: 'Channel', value: `<#${interaction.channelId}> (\`${interaction.channelId}\`)`, inline: false },
-            { name: 'Text', value: toEmbedFieldValue(text, { maxLength: 1024 }), inline: false },
             ...(replyTo ? [{ name: 'Reply to', value: `\`${replyTo}\``, inline: false }] : []),
             { name: 'Reviewed', value: String(!!res.reviewed), inline: true },
           ],
@@ -1474,7 +1478,7 @@ function createInteractionCreateHandler({
           globalComponents: buildUserIdRevealComponents(interaction.user?.id),
         }, embed);
       } catch (err) {
-        console.error('Failed to run /say:', err);
+        console.error('Failed to run /say');
         await interaction.editReply('Failed to send the message. Check bot permissions.').catch(() => {});
       }
 
@@ -1596,7 +1600,7 @@ function createInteractionCreateHandler({
       }).catch(() => {});
     }
     } catch (err) {
-      console.error(`[slash command error: ${interaction.commandName}]`, err);
+      console.error('[slash command] execution failed');
       if (typeof logCommandErrorToGlobalLog === 'function') {
         await logCommandErrorToGlobalLog({
           client,

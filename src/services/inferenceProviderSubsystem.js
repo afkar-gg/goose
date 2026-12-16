@@ -221,23 +221,7 @@ function createInferenceProviderSubsystem(deps = {}) {
         await onProviderKeyAdded({ provider: 'groq' });
       }
     } catch (err) {
-      console.error('[groq-queue] poll failed:', {
-        error: err?.message || err,
-        code: err?.code,
-        status: err?.status,
-        stack: err?.stack,
-        debugInfo: err?.debugInfo,
-      });
-
-      if (err?.debugInfo) {
-        console.error('[groq-queue] error details:', JSON.stringify(err.debugInfo, null, 2));
-
-        const { url, responseStatus, responseBody } = err.debugInfo;
-        if (url) console.error(`  - URL: ${url}`);
-        if (responseStatus) console.error(`  - HTTP Status: ${responseStatus}`);
-        if (responseBody) console.error(`  - Response: ${responseBody.slice(0, 300)}`);
-      }
-
+      console.error('[groq-queue] poll failed', Number(err?.status) || 0);
       if (err?.code === 'ECONNREFUSED') {
         console.error('[groq-queue] The API server refused connection. Make sure the server is running.');
       } else if (err?.code === 'ENOTFOUND') {
@@ -290,13 +274,7 @@ function createInferenceProviderSubsystem(deps = {}) {
         await onProviderKeyAdded({ provider: 'huggingface' });
       }
     } catch (err) {
-      console.error('[hf-queue] poll failed:', {
-        error: err?.message || err,
-        code: err?.code,
-        status: err?.status,
-        stack: err?.stack,
-        debugInfo: err?.debugInfo,
-      });
+      console.error('[hf-queue] poll failed', Number(err?.status) || 0);
     }
   }
 
@@ -413,8 +391,7 @@ function createInferenceProviderSubsystem(deps = {}) {
     } else {
       record.failed += 1;
       record.lastFailureAt = now;
-      const errText = String(error || '').trim();
-      if (errText) record.lastError = errText.slice(0, 220);
+      if (error) record.lastError = 'request failed';
     }
 
     groqUsageDirty = true;
@@ -640,8 +617,7 @@ function createInferenceProviderSubsystem(deps = {}) {
     } else {
       record.failed += 1;
       record.lastFailureAt = now;
-      const errText = String(error || '').trim();
-      if (errText) record.lastError = errText.slice(0, 220);
+      if (error) record.lastError = 'request failed';
     }
 
     hfUsageDirty = true;
@@ -1399,8 +1375,7 @@ function markGeminiInferenceUsage(keyRaw = '', { kind = 'chat', ok = true, error
   } else {
     record.failed += 1;
     record.lastFailureAt = now;
-    const errText = String(error || '').trim();
-    if (errText) record.lastError = errText.slice(0, 220);
+    if (error) record.lastError = 'request failed';
   }
 
   geminiUsageDirty = true;

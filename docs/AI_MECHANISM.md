@@ -94,7 +94,7 @@ In addition to ambient and direct conversational chat, Goose includes dedicated 
 - An optional attachment is read first: text files directly, images through a vision model.
 - **Ask-Goose** starts the same kind of session about a selected message.
 - Skills run here too, through `callAiInference` with tools.
-- Sessions are memory only: 500 max, 16 messages each, 30 minute expiry.
+- Up to 500 reply buttons can be active. Each session holds only an ID, guild ID and creation time for up to 120 seconds. A follow-up uses the bot message supplied by Discord with the modal. The original attachment and earlier turns are not cached.
 
 ### 3. Channel Summarize (`src/services/summarizeService.js`)
 - `/summarize [limit]` reads up to 200 recent messages and DMs a summary. Server only, 60 minute cooldown.

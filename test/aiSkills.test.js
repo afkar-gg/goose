@@ -1,3 +1,4 @@
+process.env.AI_INFERENCE_ONLY_PROVIDERS = 'groq,gemini';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -211,6 +212,9 @@ test('DiscordContextSkill inspects channels, members, and messages safely', asyn
   const messagesRes = await skill.execute({ target: 'messages', limit: 2 }, context);
   assert.equal(messagesRes.messageCount, 2);
   assert.match(messagesRes.messages[0], /\[bob\]: hey alice/);
+
+  assert.match(await skill.execute({ target: 'messages', channel_id: 'other' }, context), /Permission denied/);
+  assert.match(await skill.execute({ target: 'messages' }, { ...context, member: null }), /Permission denied/);
 
   // Inspect messages when lacking ReadMessageHistory
   mockMember.allowedPerms = ['ViewChannel']; // lacks ReadMessageHistory

@@ -109,15 +109,6 @@ function buildAiSystemPrompt({
     modeRules.push('Executor tracker block is provided and should be treated as authoritative for live executor status');
   }
 
-  const memoryDecisionRules = [
-    'Memory Persistence Rule:',
-    '- If the user explicitly tells you to remember a fact about themselves or a value they want saved, include a single line in the final reply in this exact format: MEMORY_SAVE: {"type":"favorite_food","value":"chicken"}',
-    '- Valid types are favorite_food, identity, name, number, saved_num, word, value, and favoriteFood.',
-    '- Only emit MEMORY_SAVE when the user is clearly providing a fact to keep for later, not when they are asking a question or chatting casually.',
-    '- If no fact should be saved, do not include MEMORY_SAVE at all.',
-    '- Keep the normal text reply natural and friendly; the MEMORY_SAVE line should be separate from the conversation answer.',
-  ];
-
   return [
     'Identity Rules:',
     ...identityRules.map((line) => `- ${line}`),
@@ -134,7 +125,7 @@ function buildAiSystemPrompt({
     'Attachment Rules:',
     ...attachmentRules.map((line) => `- ${line}`),
     '',
-    ...memoryDecisionRules,
+    'Do not claim to save or remember personal information between requests.',
     ...(runtimeRules.length > 0
       ? ['', 'Runtime Rules:', ...runtimeRules.map((line) => `- ${line}`)]
       : []),
@@ -196,7 +187,7 @@ function buildRawAiSystemPrompt({
   }
 
   base.push(
-    'Memory Persistence Rule: If the user explicitly tells you to remember a fact about themselves or a number/value they want saved, include a single line in the final reply using exact JSON syntax: MEMORY_SAVE: {"type":"favorite_food","value":"chicken"}. Valid types are favorite_food, identity, name, number, saved_num, word, value, and favoriteFood. Only emit MEMORY_SAVE when the user is clearly providing a fact to keep for later, not while asking a question or chatting casually. Keep the normal text reply natural and friendly; the MEMORY_SAVE line should be separate from the conversation answer.'
+    'Do not claim to save or remember personal information between requests.'
   );
 
   return base.join(' ');

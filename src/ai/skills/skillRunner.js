@@ -29,12 +29,12 @@ function withToolUsePolicy(messages, tools) {
   return [{ role: 'system', content: policy }, ...messages];
 }
 
-function logSkillRunnerEvent(event, details, logger) {
+function logSkillRunnerEvent(event, _details, logger) {
   // Always surface this so VPS logs show it even when no `logger` is wired up.
-  console.error(`[skill-runner] ${event}`, details);
+  console.error(`[skill-runner] ${event}`);
   if (typeof logger === 'function') {
     try {
-      logger(event, details);
+      logger(event, {});
     } catch {
       // Ignore external logger errors.
     }

@@ -29,6 +29,13 @@ async function handleSetKeySlash(interaction) {
     });
   }
 
+  if (!require('../services/runtimeConfig').BYOK_ENCRYPTION_KEY) {
+    return interaction.reply({
+      content: 'Server keys are disabled until the operator configures encryption.',
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+
   const provider = interaction.options.getString('provider', true);
   const key = interaction.options.getString('key', true);
 
@@ -40,7 +47,7 @@ async function handleSetKeySlash(interaction) {
     });
   }
 
-  const success = setGuildByokKey(guildId, provider, key);
+  const success = setGuildByokKey(guildId, provider, key, interaction.client?.__config);
   if (!success) {
     return interaction.reply({
       content: 'Failed to save API key. Please check provider selection.',
@@ -64,7 +71,7 @@ async function handleRemoveKeySlash(interaction) {
     });
   }
 
-  const removed = removeGuildByokKey(guildId);
+  const removed = removeGuildByokKey(guildId, interaction.client?.__config);
   if (!removed) {
     return interaction.reply({
       content: 'This server does not have a custom BYOK key configured.',

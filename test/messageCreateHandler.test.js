@@ -903,6 +903,7 @@ test('debug command toggles and reports per-guild ai debug mode', async () => {
     author: { bot: false, id: 'creator' },
     guild: { id: 'g1' },
     channel: { id: 'c1' },
+    member: { permissions: { has: permission => permission === 'Administrator' } },
     content: 's.debug',
   });
 

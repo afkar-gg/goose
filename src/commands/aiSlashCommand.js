@@ -9,9 +9,8 @@ const {
 } = require('discord.js');
 const { stripMemorySaveInstruction } = require('../ai/skills/memorySkill');
 
-const AI_SLASH_SESSION_TTL_MS = 30 * 60_000;
+const AI_SLASH_SESSION_TTL_MS = 120_000;
 const AI_SLASH_MAX_SESSIONS = 500;
-const AI_SLASH_MAX_HISTORY_MESSAGES = 16;
 const AI_SLASH_PROMPT_MAX = 1500;
 const AI_SLASH_REPLY_BUTTON_PREFIX = 'aislash_reply:';
 const AI_SLASH_REPLY_MODAL_PREFIX = 'aislash_modal:';
@@ -73,7 +72,7 @@ function createAiSlashCommand({
 
   function prune(at = now()) {
     for (const [id, session] of sessions) {
-      if (at - session.updatedAt >= AI_SLASH_SESSION_TTL_MS) sessions.delete(id);
+      if (at - session.createdAt >= AI_SLASH_SESSION_TTL_MS) sessions.delete(id);
     }
   }
 
@@ -83,15 +82,16 @@ function createAiSlashCommand({
       sessions.delete(sessions.keys().next().value);
     }
     const id = crypto.randomBytes(8).toString('hex');
-    const session = { id, guildId: guildId || null, history: [], updatedAt: now() };
+    const session = { id, guildId: guildId || null, createdAt: now() };
     sessions.set(id, session);
+    setTimeout(() => sessions.delete(id), AI_SLASH_SESSION_TTL_MS).unref();
     return session;
   }
 
   function getSession(id) {
     const session = sessions.get(id);
     if (!session) return null;
-    if (now() - session.updatedAt >= AI_SLASH_SESSION_TTL_MS) {
+    if (now() - session.createdAt >= AI_SLASH_SESSION_TTL_MS) {
       sessions.delete(id);
       return null;
     }
@@ -106,14 +106,10 @@ function createAiSlashCommand({
     const userTurn = { role: 'user', content: `${userLabelOf(interaction.user)}: ${prompt}` };
     const messages = [
       { role: 'system', content: buildSystemPrompt() },
-      ...session.history,
+      ...(interaction.message?.content && interaction.message.author?.id === interaction.client?.user?.id ? [{ role: 'assistant', content: interaction.message.content }] : []),
       userTurn,
     ];
-    const wordCount = [...session.history, userTurn]
-      .map((message) => message.content)
-      .join(' ')
-      .split(/\s+/)
-      .filter(Boolean).length;
+    const wordCount = messages.slice(1).map((turn) => turn.content).join(' ').split(/\s+/).filter(Boolean).length;
     const raw = await callAiInference({
       messages,
       temperature: 0.8,
@@ -125,11 +121,6 @@ function createAiSlashCommand({
     const text = truncate(stripMemorySaveInstruction(sanitizeOutput(extractCompletionText(raw).trim())), 1700);
     if (!text) throw new Error('empty ai response');
 
-    session.history.push(userTurn, { role: 'assistant', content: text });
-    if (session.history.length > AI_SLASH_MAX_HISTORY_MESSAGES) {
-      session.history.splice(0, session.history.length - AI_SLASH_MAX_HISTORY_MESSAGES);
-    }
-    session.updatedAt = now();
     return text;
   }
 
@@ -141,9 +132,8 @@ function createAiSlashCommand({
         components: [buildReplyRow(session.id)],
         allowedMentions: { parse: [] },
       });
-    } catch (err) {
-      console.error('[ai slash] generation failed:', err?.message || err);
-      if (session.history.length === 0) sessions.delete(session.id);
+    } catch {
+      sessions.delete(session.id);
       await interaction.editReply({ content: AI_SLASH_FAILURE_TEXT, components: [] }).catch(() => {});
     }
   }
@@ -205,7 +195,7 @@ function createAiSlashCommand({
 
     if (interaction.isModalSubmit?.() && customId.startsWith(AI_SLASH_REPLY_MODAL_PREFIX)) {
       const session = getSession(customId.slice(AI_SLASH_REPLY_MODAL_PREFIX.length));
-      if (!session) {
+      if (!session || session.guildId !== (interaction.guildId || null)) {
         await interaction.reply({ content: AI_SLASH_EXPIRED_TEXT, flags: 64 }).catch(() => {});
         return true;
       }
@@ -227,6 +217,9 @@ function createAiSlashCommand({
     handleAskMessage,
     handleComponent,
     prune,
+    forgetGuild(guildId) {
+      for (const [id, session] of sessions) if (session.guildId === guildId) sessions.delete(id);
+    },
     sessionCount: () => sessions.size,
   };
 }

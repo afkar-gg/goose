@@ -1,3 +1,4 @@
+process.env.AI_INFERENCE_ONLY_PROVIDERS = 'huggingface';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 

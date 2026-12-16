@@ -1,3 +1,4 @@
+process.env.BYOK_ENCRYPTION_KEY = 'synthetic-test-secret';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
@@ -23,13 +24,11 @@ test('encryptSecret and decryptSecret work with encryption key', () => {
   assert.equal(decrypted, plainText);
 });
 
-test('encryptSecret returns plaintext if secretKey is empty', () => {
+test('unencrypted keys cannot be stored or read', () => {
   const plainText = 'gsk_test_api_key_987654321';
-  const encrypted = encryptSecret(plainText, '');
-  assert.equal(encrypted, plainText);
-
-  const decrypted = decryptSecret(encrypted, '');
-  assert.equal(decrypted, plainText);
+  assert.equal(encryptSecret(plainText, ''), '');
+  assert.equal(decryptSecret(plainText, 'configured'), '');
+  assert.equal(decryptSecret(encryptSecret(plainText, 'one'), 'two'), '');
 });
 
 test('maskApiKey masks keys properly', () => {

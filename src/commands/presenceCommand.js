@@ -23,8 +23,14 @@ async function handlePresencePrefix({ message, args, config, prefix, safeReply, 
     return message.reply(payload);
   };
 
+  if (subcmd === 'dashboard') {
+    await reply({ content: message.client.presenceDashboard.render(message.guild?.id), allowedMentions: mentions });
+    return;
+  }
+
   if (subcmd === 'optout' || subcmd === 'disable' || subcmd === 'off') {
     setUserPresenceOptOut(config, userId, true);
+    message.client?.presenceDashboard?.forgetUser(userId);
     await reply({
       content: 'You have opted out of presence tracking. Your online status and activity will not be tracked or displayed on community dashboards.',
       allowedMentions: mentions,
@@ -44,14 +50,14 @@ async function handlePresencePrefix({ message, args, config, prefix, safeReply, 
   if (subcmd === 'status' || !subcmd) {
     const optedOut = isUserPresenceOptedOut(config, userId);
     await reply({
-      content: `${formatPresenceStatus(optedOut)}\n*Commands: \`${prefix}presence optout\` | \`${prefix}presence enable\` | \`${prefix}presence status\`*`,
+      content: `${formatPresenceStatus(optedOut)}\n*Commands: \`${prefix}presence optout\` | \`${prefix}presence optin\` | \`${prefix}presence status\`*`,
       allowedMentions: mentions,
     });
     return;
   }
 
   await reply({
-    content: `Usage: \`${prefix}presence <optout|enable|status>\``,
+    content: `Usage: \`${prefix}presence <optout|optin|status|dashboard>\``,
     allowedMentions: mentions,
   });
 }
@@ -71,8 +77,14 @@ async function handlePresenceSlash(interaction, config, { replyInteraction } = {
     return interaction.reply(payload);
   };
 
+  if (subcommand === 'dashboard') {
+    await reply({ content: interaction.client.presenceDashboard.render(interaction.guildId), ephemeral: true });
+    return;
+  }
+
   if (subcommand === 'optout' || subcommand === 'disable') {
     setUserPresenceOptOut(config, userId, true);
+    interaction.client?.presenceDashboard?.forgetUser(userId);
     await reply({
       content: 'You have opted out of presence tracking. Your online status and activity will not be tracked or displayed on community dashboards.',
       ephemeral: true,

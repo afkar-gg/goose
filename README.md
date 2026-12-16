@@ -36,3 +36,10 @@ Run `npm test` without Discord credentials. See [Contributing](CONTRIBUTING.md) 
 Created and maintained by [afkar-gg](https://github.com/afkar-gg), with contributions from **dadsadadsad1**.
 
 Goose is available under the [MIT License](LICENSE). Keep the copyright and license notices in copies and substantial portions of the software.
+
+
+## Privacy defaults
+
+External AI inference is off until the operator configures `AI_INFERENCE_ONLY_PROVIDERS`. Review the [operator checklist](docs/PRIVACY.md) before enabling a provider. A key alone cannot enable inference.
+
+Goose no longer saves personal memories. The Reply button uses the visible bot response supplied by Discord and expires after two minutes. Use `/presence dashboard` to see recent aggregate status counts and `/presence optout` to be excluded.

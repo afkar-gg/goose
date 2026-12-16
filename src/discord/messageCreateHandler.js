@@ -14,7 +14,7 @@ const { buildVersionReply } = require('../commands/versionCommand');
 const GUILD_SCOPED_ADMIN_COMMANDS = new Set(['lb', 'leaderboard', 'botreply', 'br', 'debug', 'dbg']);
 const { buildAiRoutingPanelPayload } = require('../services/aiRoutingPanelService');
 const { buildServerInventoryPanelPayload } = require('../services/serverInventoryPanelService');
-const { formatServerDebugOutput } = require('../services/aiDebugStateService');
+const { formatServerDebugOutput, clearServerAiDebug } = require('../services/aiDebugStateService');
 const {
   findAutoRespondMatch,
   getAutoRespondMessages,
@@ -566,11 +566,6 @@ function createMessageCreateHandler({
                 extraFields: [
                   { name: 'Channel', value: `${message.channel} (\`${message.channel.id}\`)`, inline: false },
                   { name: 'Duration', value: honeypot.muteDuration || '10m', inline: true },
-                  {
-                    name: 'Content',
-                    value: toEmbedFieldValue(message.content || '(no text)', { maxLength: 1024, fallback: '(no text)' }),
-                    inline: false,
-                  },
                   { name: 'Message', value: `[Jump](${message.url})`, inline: false },
                   ...(totalDeleted > 0 ? [{ name: 'Cleanup', value: `Deleted ${totalDeleted} messages across ${affectedChannels} channel(s)`, inline: false }] : []),
                   ...(triggerDeletionFailed ? [{ name: 'Warning', value: 'Could not delete the triggering message (missing permissions?).', inline: false }] : []),
@@ -598,11 +593,6 @@ function createMessageCreateHandler({
               reason: `Honeypot softban in #${message.channel.id}`,
               extraFields: [
                 { name: 'Channel', value: `${message.channel} (\`${message.channel.id}\`)`, inline: false },
-                {
-                  name: 'Content',
-                  value: toEmbedFieldValue(message.content || '(no text)', { maxLength: 1024, fallback: '(no text)' }),
-                  inline: false,
-                },
                 { name: 'Message', value: `[Jump](${message.url})`, inline: false },
               ],
               color: 0xed4245,
@@ -610,7 +600,7 @@ function createMessageCreateHandler({
             await sendLogEmbed({ guild: message.guild, config, getGuildConfig, client, skipGlobalLog: true }, embed);
           }
         } catch (err) {
-          console.error('Failed to enforce honeypot rule:', err);
+          console.error('Failed to enforce honeypot rule');
           try {
             await message.delete();
           } catch {}
@@ -630,6 +620,11 @@ function createMessageCreateHandler({
         }
         return;
       }
+    }
+
+    if (!message.isSlashCommand && message.content?.trim().toLowerCase() === `${prefix}presence optout`.toLowerCase()) {
+      const { handlePresencePrefix } = require('../commands/presenceCommand');
+      return handlePresencePrefix({ message, args: ['optout'], config, prefix, safeReply, allowedMentionsSafe });
     }
 
     if (isUserAiBlacklisted(config, guildCfg, message.author.id)) return;
@@ -1043,7 +1038,7 @@ function createMessageCreateHandler({
           return;
         }
       } catch (err) {
-        console.error('Failed to run prefix say:', err);
+        console.error('Failed to run prefix say');
         await safeReply(message, {
           content: 'Failed to create the say confirmation panel. Check bot permissions.',
           allowedMentions: allowedMentionsSafe(),
@@ -1392,7 +1387,7 @@ function createMessageCreateHandler({
           allowedMentions: allowedMentionsSafe(),
         });
       } catch (err) {
-        console.error('Failed to leave exit-listed server:', err);
+        console.error('Failed to leave exit-listed server');
         await safeReply(message, {
           content: `server ${guildId} saved to exit list, but leave failed`,
           allowedMentions: allowedMentionsSafe(),
@@ -1658,7 +1653,15 @@ function createMessageCreateHandler({
         return;
       }
 
+      if (next && !message.member?.permissions?.has?.('Administrator')) {
+        await safeReply(message, {
+          content: 'Only a server administrator can enable diagnostics.',
+          allowedMentions: allowedMentionsSafe(),
+        });
+        return;
+      }
       guildCfg.aiDebugEnabled = next;
+      if (!next) clearServerAiDebug(message.guild?.id);
       saveConfig(config);
 
       const serverDebug = message.guild?.id ? formatServerDebugOutput(message.guild.id, guildCfg) : '';
@@ -2656,7 +2659,7 @@ function createMessageCreateHandler({
       return;
     }
     } catch (err) {
-      console.error(`[command error: ${cmd}]`, err);
+      console.error('[command] execution failed');
       if (typeof logCommandErrorToGlobalLog === 'function') {
         await logCommandErrorToGlobalLog({
           client,

@@ -182,51 +182,30 @@ function createMentionReviewSubsystem({
 
   const pendingMentionReviews = new Map();
 
-  function buildMentionReviewEmbedsForPending(pending, guild, statusText, color) {
+  function buildMentionReviewEmbedForPending(pending, guild, statusText, color) {
     const safeGuild = guild || { id: pending.guildId, name: 'Unknown' };
     const requestedBy = {
       id: pending.requestedById,
       tag: pending.requestedByTag || 'Unknown',
     };
-    return {
-      guild: buildMentionReviewEmbedForScopeFn({
-        requestedBy,
-        channelId: pending.targetChannelId,
-        content: pending.content,
-        source: pending.source,
-        guild: safeGuild,
-        includeServer: false,
-        statusText,
-        color,
-      }),
-      global: buildMentionReviewEmbedForScopeFn({
-        requestedBy,
-        channelId: pending.targetChannelId,
-        content: pending.content,
-        source: pending.source,
-        guild: safeGuild,
-        includeServer: true,
-        statusText,
-        color,
-      }),
-    };
+    return buildMentionReviewEmbedForScopeFn({
+      requestedBy,
+      channelId: pending.targetChannelId,
+      content: '(cleared)',
+      source: pending.source,
+      guild: safeGuild,
+      includeServer: false,
+      statusText,
+      color,
+    });
   }
 
-  async function updateMentionReviewMessages(reviewMessages, embeds, components = []) {
-    if (!Array.isArray(reviewMessages) || reviewMessages.length === 0) return;
-
-    for (const entry of reviewMessages) {
-      const channel = await client.channels.fetch(entry.channelId).catch(() => null);
-      if (!channel || !channel.isTextBased()) continue;
-
-      const msg = await channel.messages.fetch(entry.messageId).catch(() => null);
-      if (!msg) continue;
-
-      const embed = entry.scope === 'global' ? embeds.global : embeds.guild;
-      if (!embed) continue;
-
-      await msg.edit({ embeds: [embed], components }).catch(() => {});
-    }
+  async function updateMentionReviewMessage(entry, embed) {
+    if (!entry || !embed) return;
+    const channel = await client.channels.fetch(entry.channelId).catch(() => null);
+    if (!channel?.isTextBased()) return;
+    const msg = await channel.messages.fetch(entry.messageId).catch(() => null);
+    if (msg) await msg.edit({ embeds: [embed], components: [] }).catch(() => {});
   }
 
   async function requestMentionReview({
@@ -240,80 +219,31 @@ function createMentionReviewSubsystem({
     mentionUserIds = [],
   }) {
     const guildCfg = getGuildConfig(config, guild.id);
-    const globalLogChannelId = config?.globalModActionsLogChannelId || config?.globalLogChannelId || null;
-    const reviewTargets = [];
-
-    if (guildCfg.logChannelId) {
-      const logChannel = await guild.channels.fetch(guildCfg.logChannelId).catch(() => null);
-      if (logChannel && logChannel.isTextBased()) {
-        reviewTargets.push({ channel: logChannel, scope: 'guild' });
-      }
-    }
-
-    if (globalLogChannelId && globalLogChannelId !== guildCfg.logChannelId) {
-      const globalChannel = await client.channels.fetch(globalLogChannelId).catch(() => null);
-      if (globalChannel && globalChannel.isTextBased()) {
-        reviewTargets.push({ channel: globalChannel, scope: 'global' });
-      }
-    }
-
-    if (reviewTargets.length === 0) {
-      return {
-        ok: false,
-        reason: 'No log channel set. Use /setlogchannel or s.setglog modactions first.',
-      };
+    const channel = guildCfg.logChannelId
+      ? await guild.channels.fetch(guildCfg.logChannelId).catch(() => null)
+      : null;
+    if (!channel?.isTextBased()) {
+      return { ok: false, reason: 'Set a server review channel with /setlogchannel first.' };
     }
 
     const id = crypto.randomBytes(6).toString('hex');
-    const row = buildMentionReviewRowFn(id);
-    const reviewMessages = [];
-
-    const embeds = {
-      guild: buildMentionReviewEmbedForScopeFn({
-        requestedBy,
-        channelId: targetChannelId,
-        content,
-        source,
-        guild,
-        includeServer: false,
-      }),
-      global: buildMentionReviewEmbedForScopeFn({
-        requestedBy,
-        channelId: targetChannelId,
-        content,
-        source,
-        guild,
-        includeServer: true,
-      }),
-    };
-
-    for (const target of reviewTargets) {
-      const embed = target.scope === 'global' ? embeds.global : embeds.guild;
-      if (!embed) continue;
-
-      try {
-        const msg = await target.channel.send({ embeds: [embed], components: [row] });
-        reviewMessages.push({
-          channelId: target.channel.id,
-          messageId: msg.id,
-          scope: target.scope,
-        });
-      } catch (e) {
-        console.error('Failed to send mention-review message to log channel:', e);
-      }
-    }
-
-    if (reviewMessages.length === 0) {
-      return {
-        ok: false,
-        reason: 'Cant post to the log channel (missing perms?) set /setlogchannel or s.setglog modactions again',
-      };
+    const embed = buildMentionReviewEmbedForScopeFn({
+      requestedBy,
+      channelId: targetChannelId,
+      content,
+      source,
+      guild,
+      includeServer: false,
+    });
+    const message = await channel.send({ embeds: [embed], components: [buildMentionReviewRowFn(id)] }).catch(() => null);
+    if (!message) {
+      return { ok: false, reason: 'Check permissions for the server review channel set with /setlogchannel.' };
     }
 
     pendingMentionReviews.set(id, {
       id,
       guildId: guild.id,
-      reviewMessages,
+      reviewMessage: { channelId: channel.id, messageId: message.id },
       targetChannelId,
       replyToMessageId,
       requestedById: requestedBy?.id,
@@ -334,8 +264,8 @@ function createMentionReviewSubsystem({
       pendingMentionReviews.delete(id);
 
       const reviewGuild = guild || (await client.guilds.fetch(p.guildId).catch(() => null));
-      const expiredEmbeds = buildMentionReviewEmbedsForPending(p, reviewGuild, 'Auto-rejected (timeout)', 0xed4245);
-      await updateMentionReviewMessages(p.reviewMessages, expiredEmbeds, []);
+      const expiredEmbed = buildMentionReviewEmbedForPending(p, reviewGuild, 'Auto-rejected (timeout)', 0xed4245);
+      await updateMentionReviewMessage(p.reviewMessage, expiredEmbed);
     }, 60_000);
 
     return { ok: true, id };
@@ -376,8 +306,8 @@ function createMentionReviewSubsystem({
           reviewed: false,
           messageId: sentMessage?.id || null,
         };
-      } catch (e) {
-        console.error('Failed to send message:', e);
+      } catch {
+        console.error('Failed to send message');
         return { sent: false, reviewed: false, error: 'send failed (missing perms?)' };
       }
     }
@@ -398,8 +328,8 @@ function createMentionReviewSubsystem({
         noMentionsOnApprove: !!noMentionsOnApprove,
         mentionUserIds,
       });
-    } catch (e) {
-      console.error('Mention review request failed:', e);
+    } catch {
+      console.error('Mention review request failed');
       return { sent: false, reviewed: true, error: 'mention review failed' };
     }
 
@@ -437,8 +367,8 @@ function createMentionReviewSubsystem({
     }
 
     if (action === 'reject') {
-      const embeds = buildMentionReviewEmbedsForPending(pending, guild, 'Rejected', 0xed4245);
-      await updateMentionReviewMessages(pending.reviewMessages, embeds, []);
+      const embed = buildMentionReviewEmbedForPending(pending, guild, 'Rejected', 0xed4245);
+      await updateMentionReviewMessage(pending.reviewMessage, embed);
       await interaction.reply({ content: 'Rejected.', flags: 64 }).catch(() => {});
       return true;
     }
@@ -454,30 +384,24 @@ function createMentionReviewSubsystem({
         ? allowedMentionsAiReplyPing(pending.mentionUserIds || [])
         : allowedMentionsApprovedFn({ roleIds: danger.roleIds, allowEveryone });
 
+      const payload = { content: pending.content, allowedMentions: approvedAllowedMentions };
       if (pending.replyToMessageId) {
-        await targetChannel.send({
-          content: pending.content,
-          allowedMentions: approvedAllowedMentions,
-          reply: { messageReference: pending.replyToMessageId, failIfNotExists: false },
-        });
-      } else {
-        await targetChannel.send({
-          content: pending.content,
-          allowedMentions: approvedAllowedMentions,
-        });
+        payload.reply = { messageReference: pending.replyToMessageId, failIfNotExists: false };
       }
+      await targetChannel.send(payload);
 
-      const embeds = buildMentionReviewEmbedsForPending(
+      const embed = buildMentionReviewEmbedForPending(
         pending,
         guild,
         `Approved by ${interaction.user.tag}`,
         0x57f287
       );
-      await updateMentionReviewMessages(pending.reviewMessages, embeds, []);
+      await updateMentionReviewMessage(pending.reviewMessage, embed);
 
       await interaction.reply({ content: 'Approved and sent.', flags: 64 }).catch(() => {});
-    } catch (e) {
-      console.error('Approve send failed:', e);
+    } catch {
+      const embed = buildMentionReviewEmbedForPending(pending, guild, 'Delivery failed', 0xed4245);
+      await updateMentionReviewMessage(pending.reviewMessage, embed);
       await interaction.reply({ content: 'Failed to send after approval.', flags: 64 }).catch(() => {});
     }
 

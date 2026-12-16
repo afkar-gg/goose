@@ -168,7 +168,8 @@ test('logCommandErrorToGlobalLog sends error without any user info', async () =>
   assert.ok(commandField);
   assert.equal(commandField.value, '`s.servers`');
   assert.ok(errorField);
-  assert.match(errorField.value, /TypeError: user\.send is not a function/);
+  assert.match(errorField.value, /TypeError/);
+  assert.doesNotMatch(errorField.value, /user\.send/);
 
   // Strictly verify no user information fields exist
   const fields = embed.fields || [];

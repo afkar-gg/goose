@@ -7,23 +7,16 @@ const {
 } = require('../services/geminiMediaService');
 const { detectMediaMimeType } = require('./attachmentContext');
 const { looksLikeNoResponseNeeded: defaultLooksLikeNoResponseNeeded } = require('./outputSanitizer');
-const { toEmbedFieldValue: defaultToEmbedFieldValue } = require('../utils/discord');
 const { createDefaultSkillRegistry } = require('./skills');
 const { runSkillLoop } = require('./skills/skillRunner');
-const { recordServerAiDebug, extractThinking } = require('../services/aiDebugStateService');
+const { recordServerAiDebug } = require('../services/aiDebugStateService');
 const { randomizeKeyPool } = require('../utils/array');
 const {
   buildDirectTimeReply,
   detectTimeZoneRequest,
   resolveTimeContextForPrompt,
 } = require('../utils/time');
-const {
-  readUserMemory,
-  buildUserMemoryContext,
-  handleMemoryIntent,
-  applyMemorySaveInstruction,
-  stripMemorySaveInstruction,
-} = require('./skills/memorySkill');
+const { stripMemorySaveInstruction } = require('./skills/memorySkill');
 
 function getDiscordServerTag(message) {
   const candidates = [
@@ -96,7 +89,6 @@ function createAiChatHandler(deps = {}) {
     buildLanguageLockSystemPrompt = () => '',
     buildMemberFactsBlock = () => '',
     buildMemberFactsFallbackText = () => '',
-    buildModLogEmbed = () => ({}),
     buildRawAiSystemPrompt = () => '',
     buildReplyChainImageContext = async () => ({ lines: [], images: [] }),
     buildSanitizedFallbackText = () => '',
@@ -203,7 +195,6 @@ function createAiChatHandler(deps = {}) {
     sanitizeAiOutput = (t) => String(t || ''),
     selectAdaptiveFallbackContext = () => [],
     sendAiReplyGuaranteed = async () => null,
-    sendLogEmbed = async () => null,
     sendWithMentionReview = async () => null,
     skillRegistry = deps.skillRegistry || createDefaultSkillRegistry(),
     shouldBuildMemberFactsContext = () => false,
@@ -214,9 +205,7 @@ function createAiChatHandler(deps = {}) {
     stripModelThinking = (t) => String(t || ''),
     stripOutputControlChars = (t) => String(t || ''),
     summarizeErr = (e) => e?.message || String(e || ''),
-    toEmbedFieldValue = defaultToEmbedFieldValue,
     trackBotMessage = () => {},
-    uploadAiDebugLoadstring = () => null,
     withTimeout = (p) => p,
   } = deps;
 
@@ -340,8 +329,6 @@ function createAiChatHandler(deps = {}) {
   } = {}) {
     const status = Number(err?.status) || 0;
     const code = String(err?.code || "").trim() || "-";
-    const reason = summarizeErr(err);
-    const maskedKey = maskApiKey(key);
     const hasNextModel = modelIndex < Math.max(0, modelCount - 1);
     const hasNextKey = keyIndex < Math.max(0, keyCount - 1);
     const isRateLimited = isHfDepletedError(err);
@@ -360,8 +347,8 @@ function createAiChatHandler(deps = {}) {
     }
 
     console.error(
-      `[ai-chat] hf chat attempt failed key=${maskedKey} model=${String(model || "") || "-"}` +
-        ` status=${status || "-"} code=${code} error=${reason} | ${nextStep}`,
+      `[ai-chat] hf chat attempt failed` +
+        ` status=${status || "-"} code=${code} | ${nextStep}`,
     );
   }
 
@@ -702,24 +689,6 @@ function createAiChatHandler(deps = {}) {
       return;
     }
 
-    const memoryIntent = handleMemoryIntent(
-      rawPrompt,
-      null,
-      isGuildContext ? message.guild.id : "dm",
-      message.author?.id || "anon",
-    );
-    if (memoryIntent) {
-      await safeReplyTracked(
-        message,
-        {
-          content: memoryIntent.reply,
-          allowedMentions: allowedMentionsSafe(),
-        },
-        "ai-memory-intent",
-      );
-      return;
-    }
-
     // Rate limit (defense-in-depth).
     if (!context?.rateLimitSkip) {
       const pingOnly = !rawPrompt;
@@ -765,10 +734,9 @@ function createAiChatHandler(deps = {}) {
     let skillLoadingReaction = null;
     const executedSkills = [];
 
-    const onToolStart = (toolName, toolArgs) => {
+    const onToolStart = (toolName) => {
       executedSkills.push({
         name: toolName,
-        args: toolArgs,
         startedAt: Date.now(),
       });
       if (!skillLoadingReaction && typeof message.react === 'function') {
@@ -787,7 +755,6 @@ function createAiChatHandler(deps = {}) {
         item.finishedAt = Date.now();
         item.durationMs = item.finishedAt - item.startedAt;
         item.ok = result?.ok !== false;
-        item.outputSummary = String(result?.output || '').slice(0, 300);
       }
     };
 
@@ -803,10 +770,8 @@ function createAiChatHandler(deps = {}) {
 
     let userText = "";
     let aiText = "";
-    let rawAiModelOutput = "";
     let aiProviderUsed = "";
     let aiModelUsed = "";
-    let primaryFailure = null;
 
     try {
       const isCreator =
@@ -843,7 +808,7 @@ function createAiChatHandler(deps = {}) {
           }
         } catch (e) {
       executorTrackerError = summarizeErr(e);
-          console.error("WEAO executor tracker failed:", e?.message || e);
+          console.error("WEAO executor tracker failed");
         }
       }
 
@@ -877,7 +842,6 @@ function createAiChatHandler(deps = {}) {
         inferenceProviders = ["huggingface", ...inferenceProviders.filter((p) => p !== "huggingface")];
       }
       let primaryProviderAttempts = [];
-      primaryFailure = null;
 
       const { MONETIZATION_ENABLED } = require('../services/runtimeConfig');
 
@@ -908,7 +872,6 @@ function createAiChatHandler(deps = {}) {
           rawHfKeyPool.unshift(guildByok.apiKey);
         }
       }
-      const logAiInput = async () => {};
 
       const webSearchEnabled = !isGuildContext || guildCfg?.webSearchEnabled !== false;
       const webQuery = webSearchEnabled
@@ -919,7 +882,7 @@ function createAiChatHandler(deps = {}) {
         try {
           webResults = await performWebSearch(webQuery);
         } catch (e) {
-          console.error("Web search failed:", e);
+          console.error("Web search failed");
         }
       }
 
@@ -943,12 +906,7 @@ function createAiChatHandler(deps = {}) {
           const ab = await res.arrayBuffer();
           return Buffer.from(ab);
         } catch (e) {
-          const name =
-            stripControlChars(attachment?.name || "image") || "image";
-          console.error(
-            `[ai-media] failed to fetch image attachment ${name}:`,
-            summarizeErr(e),
-          );
+          console.error("[ai-media] attachment processing failed");
           return null;
         }
       }
@@ -977,8 +935,6 @@ function createAiChatHandler(deps = {}) {
         const buf = await fetchAttachmentBuffer(attachment);
         if (!buf) return { caption: "", ocrText: "" };
 
-        const imageName =
-          stripControlChars(attachment?.name || "image") || "image";
         const imageMimeType =
           detectMediaMimeType(buf) ||
           attachment?.contentType ||
@@ -998,11 +954,6 @@ function createAiChatHandler(deps = {}) {
           for (const key of geminiKeyPoolForImages) {
             let lastErr = null;
             try {
-              await logAiInput({
-                phase: "imageCaption",
-                provider: "gemini",
-                model: mediaModel,
-              });
               const raw = await withTimeout(
                 geminiMediaAnalyze({
                   apiKey: key,
@@ -1029,12 +980,6 @@ function createAiChatHandler(deps = {}) {
               };
             } catch (e) {
               lastErr = e;
-              await logAiInput({
-                phase: "imageCaption",
-                provider: "gemini",
-                model: mediaModel,
-                error: summarizeErr(e),
-              });
               markGeminiInferenceUsage(key, {
                 kind: "imageCaption",
                 ok: false,
@@ -1047,10 +992,7 @@ function createAiChatHandler(deps = {}) {
               if (isAbortedError(e)) break;
             }
             if (lastErr) {
-              console.error(
-                `[ai-media] gemini media failed for ${imageName} via ${mediaModel}:`,
-                summarizeErr(lastErr),
-              );
+              console.error("[ai-media] attachment processing failed");
             }
           }
           return null;
@@ -1075,16 +1017,10 @@ function createAiChatHandler(deps = {}) {
             ? randomizeKeyPool(keyPoolForImages, { pinnedKey: guildByokGroqKey, randomFn })
             : keyPoolForImages;
           for (const key of keysToAttempt) {
-            const maskedKey = maskApiKey(key);
             const runGroqOcr = async () => {
               let lastErr = null;
               for (const ocrModel of groqOcrModels) {
                 try {
-                  await logAiInput({
-                    phase: "imageOcr",
-                    provider: "groq",
-                    model: ocrModel,
-                  });
                   return await withTimeout(
                     groqImageOcr({
                       apiKey: key,
@@ -1099,12 +1035,6 @@ function createAiChatHandler(deps = {}) {
                   );
                 } catch (e) {
                   lastErr = e;
-                  await logAiInput({
-                    phase: "imageOcr",
-                    provider: "groq",
-                    model: ocrModel,
-                    error: summarizeErr(e),
-                  });
                   if (isGroqRateLimitError(e)) break;
                   if (isAbortedError(e)) break;
                 }
@@ -1112,11 +1042,6 @@ function createAiChatHandler(deps = {}) {
               throw lastErr || new Error("image ocr failed");
             };
             const runGroqCaption = async () => {
-              await logAiInput({
-                phase: "imageCaption",
-                provider: "groq",
-                model: imageModel,
-              });
               return withTimeout(
                 groqImageCaption({
                   apiKey: key,
@@ -1143,12 +1068,6 @@ function createAiChatHandler(deps = {}) {
                 : "";
             if (captionResult.status === "rejected") {
               const captionErr = summarizeErr(captionResult.reason);
-              await logAiInput({
-                phase: "imageCaption",
-                provider: "groq",
-                model: imageModel,
-                error: captionErr,
-              });
               markGroqInferenceUsage(key, {
                 kind: "imageCaption",
                 ok: false,
@@ -1159,10 +1078,7 @@ function createAiChatHandler(deps = {}) {
                   guild: message?.guild,
                 });
               }
-              console.error(
-                `[ai-media] caption failed for ${imageName} via ${imageModel} (${maskedKey}):`,
-                captionErr,
-              );
+              console.error("[ai-media] attachment processing failed");
             } else {
               markGroqInferenceUsage(key, { kind: "imageCaption", ok: true });
               clearGroqKeyRateLimitIfExpired(key);
@@ -1179,10 +1095,7 @@ function createAiChatHandler(deps = {}) {
                   guild: message?.guild,
                 });
               }
-              console.error(
-                `[ai-media] ocr failed for ${imageName} (${maskedKey}):`,
-                ocrErr,
-              );
+              console.error("[ai-media] attachment processing failed");
             } else {
               markGroqInferenceUsage(key, { kind: "imageOcr", ok: true });
               clearGroqKeyRateLimitIfExpired(key);
@@ -1247,16 +1160,10 @@ function createAiChatHandler(deps = {}) {
                   ).trim(),
                 ].filter(Boolean);
           for (const key of keyPoolForImages) {
-            const maskedKey = maskApiKey(key);
             const runHfOcr = async () => {
               let lastErr = null;
               for (const ocrModel of hfOcrModels) {
                 try {
-                  await logAiInput({
-                    phase: "imageOcr",
-                    provider: "huggingface",
-                    model: ocrModel,
-                  });
                   return await withTimeout(
                     huggingfaceImageOcr({
                       apiKey: key,
@@ -1271,12 +1178,6 @@ function createAiChatHandler(deps = {}) {
                   );
                 } catch (e) {
                   lastErr = e;
-                  await logAiInput({
-                    phase: "imageOcr",
-                    provider: "huggingface",
-                    model: ocrModel,
-                    error: summarizeErr(e),
-                  });
                   if (Number(e?.status) === 429) break;
                   if (isAbortedError(e)) break;
                 }
@@ -1284,11 +1185,6 @@ function createAiChatHandler(deps = {}) {
               throw lastErr || new Error("image ocr failed");
             };
             const runHfCaption = async () => {
-              await logAiInput({
-                phase: "imageCaption",
-                provider: "huggingface",
-                model: imageModel,
-              });
               return withTimeout(
                 huggingfaceImageCaption({
                   apiKey: key,
@@ -1315,12 +1211,6 @@ function createAiChatHandler(deps = {}) {
                 : "";
             if (captionResult.status === "rejected") {
               const captionErr = summarizeErr(captionResult.reason);
-              await logAiInput({
-                phase: "imageCaption",
-                provider: "huggingface",
-                model: imageModel,
-                error: captionErr,
-              });
               markHfInferenceUsage(key, {
                 kind: "imageCaption",
                 ok: false,
@@ -1331,10 +1221,7 @@ function createAiChatHandler(deps = {}) {
                   guild: message.guild,
                 });
               }
-              console.error(
-                `[ai-media] hf caption failed for ${imageName} via ${imageModel} (${maskedKey}):`,
-                captionErr,
-              );
+              console.error("[ai-media] attachment processing failed");
             } else {
               markHfInferenceUsage(key, { kind: "imageCaption", ok: true });
               clearHfKeyRateLimitIfExpired(key);
@@ -1351,10 +1238,7 @@ function createAiChatHandler(deps = {}) {
                   guild: message.guild,
                 });
               }
-              console.error(
-                `[ai-media] hf ocr failed for ${imageName} (${maskedKey}):`,
-                ocrErr,
-              );
+              console.error("[ai-media] attachment processing failed");
             } else {
               markHfInferenceUsage(key, { kind: "imageOcr", ok: true });
               clearHfKeyRateLimitIfExpired(key);
@@ -1940,20 +1824,12 @@ function createAiChatHandler(deps = {}) {
       ].filter(Boolean);
       const speakerMetaLine = `Current speaker: ${speakerParts.join(" | ")}`;
 
-      const memoryContext = (() => {
-        const guildId = message.guild?.id || "dm";
-        const userId = message.author?.id || "anon";
-        const memory = readUserMemory(guildId, userId);
-        const block = buildUserMemoryContext(memory);
-        return block ? `\n${block}` : "";
-      })();
-
       const metadataBlock =
         `${serverMetaLine}\n${dateTimeMetaLine}\n${attachmentFlag}\n${mediaFlag}\n${triggerFlag}${matchedTriggerLine}\n${speakerMetaLine}\n${contextAvailabilityLine}` +
         `${threadNewParticipantLine ? `\n${threadNewParticipantLine}` : ""}` +
         `${topicMixLine ? `\n${topicMixLine}` : ""}` +
         `${randomTriggerNote}${autoRespondTriggerNote}` +
-        `${wantsExecutorStatusFacts ? executorErrorLine : ""}${attachmentLines}${replyChainImageContext}${executorLines}${webLines}${directLines}${wantsMemberFactsDisclosure ? memberFactsBlock : ""}${visibleChannelsBlock}${memoryContext}`;
+        `${wantsExecutorStatusFacts ? executorErrorLine : ""}${attachmentLines}${replyChainImageContext}${executorLines}${webLines}${directLines}${wantsMemberFactsDisclosure ? memberFactsBlock : ""}${visibleChannelsBlock}`;
 
       const userPayload =
         context.isRandomTrigger || isAutoRespondTrigger
@@ -2048,8 +1924,6 @@ function createAiChatHandler(deps = {}) {
       });
 
       aiText = "";
-      rawAiModelOutput = "";
-      const providerAttempts = [];
 
       function isProviderUnavailableAttempt(attempt = {}) {
         const code = String(attempt?.code || "").trim().toUpperCase();
@@ -2176,13 +2050,6 @@ function createAiChatHandler(deps = {}) {
               temperature,
             );
             try {
-              await logAiInput({
-                phase: "chat",
-                provider: "groq",
-                model: modelName,
-                system,
-                userContent,
-              });
               const loopResult = await runSkillLoop({
                 messages: [
                   { role: "system", content: finalSystemText },
@@ -2226,17 +2093,6 @@ function createAiChatHandler(deps = {}) {
                 attemptedModels,
               };
             } catch (e) {
-              await logAiInput({
-                phase: "chat",
-                provider: "groq",
-                model: modelName,
-                system,
-                userContent,
-                error: summarizeErr(e),
-                responsePreview: String(
-                  e?.responsePreview || e?.body || "",
-                ).slice(0, 260),
-              });
               lastErr = e;
               markGroqInferenceUsage(key, {
                 kind: "chat",
@@ -2384,13 +2240,6 @@ function createAiChatHandler(deps = {}) {
               temperature,
             );
             try {
-              await logAiInput({
-                phase: "chat",
-                provider: "huggingface",
-                model: modelName,
-                system,
-                userContent,
-              });
               const text = await huggingfaceChatCompletion({
                 apiKey: key,
                 model: modelName,
@@ -2415,17 +2264,6 @@ function createAiChatHandler(deps = {}) {
                 attemptedModels,
               };
             } catch (e) {
-              await logAiInput({
-                phase: "chat",
-                provider: "huggingface",
-                model: modelName,
-                system,
-                userContent,
-                error: summarizeErr(e),
-                responsePreview: String(
-                  e?.responsePreview || e?.body || "",
-                ).slice(0, 260),
-              });
               lastErr = e;
               markHfInferenceUsage(key, {
                 kind: "chat",
@@ -2565,13 +2403,6 @@ function createAiChatHandler(deps = {}) {
           for (const modelName of modelList) {
             attemptedModels.push(String(modelName || ""));
             try {
-              await logAiInput({
-                phase: "chat",
-                provider: "gemini",
-                model: modelName,
-                system,
-                userContent,
-              });
               const loopResult = await runSkillLoop({
                 messages: [
                   { role: "system", content: finalSystemText },
@@ -2612,17 +2443,6 @@ function createAiChatHandler(deps = {}) {
                 attemptedModels,
               };
             } catch (e) {
-              await logAiInput({
-                phase: "chat",
-                provider: "gemini",
-                model: modelName,
-                system,
-                userContent,
-                error: summarizeErr(e),
-                responsePreview: String(
-                  e?.responsePreview || e?.body || "",
-                ).slice(0, 260),
-              });
               lastErr = e;
               markGeminiInferenceUsage(key, {
                 kind: "chat",
@@ -2760,7 +2580,6 @@ function createAiChatHandler(deps = {}) {
               exhausted: !!result?.exhausted,
               failureKind: String(result?.failureKind || ""),
             };
-            providerAttempts.push(attemptEntry);
             if (Array.isArray(attemptTrace)) {
               attemptTrace.push({ ...attemptEntry });
             }
@@ -2809,7 +2628,6 @@ function createAiChatHandler(deps = {}) {
               exhausted: false,
               failureKind: "unexpected_error",
             };
-            providerAttempts.push(attemptEntry);
             if (Array.isArray(attemptTrace)) {
               attemptTrace.push({ ...attemptEntry });
             }
@@ -2894,144 +2712,11 @@ function createAiChatHandler(deps = {}) {
           attemptTrace: primaryProviderAttempts,
         });
         aiText = String(initialResult?.text || "");
-        rawAiModelOutput = aiText;
         aiProviderUsed = String(initialResult?.provider || "");
         aiModelUsed = String(initialResult?.model || "");
       } catch (e) {
-        primaryFailure = {
-          status: Number(e?.status) || 0,
-          code: String(e?.code || ""),
-          error: summarizeErr(e),
-          reason: String(e?.fallbackDecision?.reason || ""),
-          noProviderFallback: !!e?.noProviderFallback,
-          attempts: Array.isArray(e?.providerAttempts)
-            ? e.providerAttempts
-            : primaryProviderAttempts,
-        };
-        console.error("[ai-chat] AI call exhausted keys/fallbacks", {
-          guildId: message.guild?.id || "",
-          channelId: message.channel?.id || "",
-          messageId: message.id,
-          aiTimeout,
-          isLightChat,
-          temperature,
-          status: e?.status || "",
-          code: e?.code || "",
-          finishReason: e?.finishReason || "",
-          error: summarizeErr(e),
-          responsePreview: String(e?.responsePreview || e?.body || "").slice(
-            0,
-            260,
-          ),
-          noProviderFallback: !!e?.noProviderFallback,
-          fallbackReason: String(e?.fallbackDecision?.reason || ""),
-          providerAttempts: Array.isArray(e?.providerAttempts)
-            ? e.providerAttempts
-            : [],
-        });
-        let debugUploadResult = null;
-        if (aiDebugEnabled && typeof uploadAiDebugLoadstring === "function") {
-          try {
-            debugUploadResult = await uploadAiDebugLoadstring({
-              source: "ai-debug-placeholder",
-              guildId: message.guild?.id || "",
-              channelId: message.channel?.id || "",
-              messageId: message.id || "",
-              userId: message.author?.id || "",
-              failureStage: "primary-call",
-              inferenceProviders,
-              selectedProvider: "",
-              selectedModel: "",
-              configuredGroqModels:
-                typeof resolveGroqChatModels === "function"
-                  ? resolveGroqChatModels()
-                  : [],
-              configuredHfModels:
-                typeof resolveHfChatModels === "function"
-                  ? resolveHfChatModels()
-                  : [],
-              primaryFailure,
-              userMessage: String(message.content || "").slice(0, 2500),
-            });
-          } catch (uploadErr) {
-            debugUploadResult = { ok: false, error: summarizeErr(uploadErr) };
-          }
-        }
-
-        const attemptsText =
-          (primaryFailure?.attempts || [])
-            .map((a, idx) => {
-              const reason = String(a?.reason || "-");
-              const allowFallback = String(!!a?.allowFallback);
-              const code = String(a?.code || "-");
-              const status = String(a?.status || "-");
-              return `${idx + 1}) ${a?.provider || "unknown"} ok=${!!a?.ok} allowFallback=${allowFallback} reason=${reason} status=${status} code=${code}`;
-            })
-            .join("\n") || "none";
-
-        if (isGuildContext && aiDebugEnabled) {
-          const uploadText = !debugUploadResult
-            ? "not attempted"
-            : debugUploadResult.ok
-              ? `ok | name: ${debugUploadResult.scriptName || "n/a"}${debugUploadResult.publicUrl || debugUploadResult.publicPath ? ` | url: ${debugUploadResult.publicUrl || debugUploadResult.publicPath}` : ""}`
-              : `failed | ${debugUploadResult.error || "unknown error"}`;
-          try {
-            const failEmbed = buildModLogEmbed({
-              title: "AI reply failed",
-              moderator: message.author,
-              target: null,
-              reason: `AI primary failure (${primaryFailure?.reason || "unknown"})`,
-              extraFields: [
-                {
-                  name: "Channel",
-                  value: `${message.channel} (\`${message.channel.id}\`)`,
-                  inline: false,
-                },
-                {
-                  name: "User message",
-                  value: toEmbedFieldValue(message.content, { maxLength: 1024 }),
-                  inline: false,
-                },
-                {
-                  name: "Primary provider result",
-                  value: toEmbedFieldValue(primaryFailure?.error || "unknown", {
-                    maxLength: 1024,
-                  }),
-                  inline: false,
-                },
-                {
-                  name: "Fallback decision",
-                  value: toEmbedFieldValue(
-                    primaryFailure?.noProviderFallback
-                      ? `blocked (${primaryFailure?.reason || "policy"})`
-                      : "allowed",
-                    { maxLength: 1024 },
-                  ),
-                  inline: false,
-                },
-                {
-                  name: "Provider attempts",
-                  value: toEmbedFieldValue(attemptsText, { maxLength: 1024 }),
-                  inline: false,
-                },
-                {
-                  name: "Debug loadstring upload",
-                  value: toEmbedFieldValue(uploadText, { maxLength: 1024 }),
-                  inline: false,
-                },
-              ],
-              color: 0xed4245,
-            });
-            await sendLogEmbed(
-              { guild: message.guild, config, getGuildConfig, client },
-              failEmbed,
-            );
-          } catch (logErr) {
-            console.error("[ai-chat] Failed to send ai-reply-failed mod log embed", logErr);
-          }
-        }
-
-        if (didExhaustAllProvidersWithoutKeys(primaryFailure?.attempts)) {
+        const attempts = Array.isArray(e?.providerAttempts) ? e.providerAttempts : primaryProviderAttempts;
+        if (didExhaustAllProvidersWithoutKeys(attempts)) {
           if (typeof recordProviderOutageReply === "function") {
             await recordProviderOutageReply(message);
           } else {
@@ -3047,55 +2732,13 @@ function createAiChatHandler(deps = {}) {
           await logErrorToGlobalLog({
             client,
             config,
-            error: e,
+            error: new Error('AI request failed'),
             context: "ai-reply-failed",
             source: "aiChat",
             bypassRateLimitCheck: true,
-            extraFields: [
-              {
-                name: "Guild",
-                value: message.guild ? `${message.guild.name} (\`${message.guild.id}\`)` : "DM",
-                inline: true,
-              },
-              {
-                name: "Channel",
-                value: message.channel ? `${message.channel} (\`${message.channel.id}\`)` : "DM",
-                inline: true,
-              },
-              {
-                name: "User",
-                value: message.author ? `${message.author.tag || message.author.username} (\`${message.author.id}\`)` : "unknown",
-                inline: true,
-              },
-              {
-                name: "User message",
-                value: toEmbedFieldValue(message.content, { maxLength: 1024 }),
-                inline: false,
-              },
-              {
-                name: "Primary provider result",
-                value: toEmbedFieldValue(primaryFailure?.error || "unknown", { maxLength: 1024 }),
-                inline: false,
-              },
-              {
-                name: "Fallback decision",
-                value: toEmbedFieldValue(
-                  primaryFailure?.noProviderFallback
-                    ? `blocked (${primaryFailure?.reason || "policy"})`
-                    : "allowed",
-                  { maxLength: 1024 },
-                ),
-                inline: true,
-              },
-              {
-                name: "Provider attempts",
-                value: toEmbedFieldValue(attemptsText, { maxLength: 1024 }),
-                inline: false,
-              },
-            ],
           });
-        } catch (globalLogErr) {
-          console.error("[ai-chat] Failed to send ai-reply-failed global log", globalLogErr);
+        } catch {
+          console.error("[ai-chat] Failed to send failure notice");
         }
 
         await safeReply(message, {
@@ -3113,15 +2756,7 @@ function createAiChatHandler(deps = {}) {
         aiText = String(aiText || "").trim();
       }
 
-      const aiMemorySave = applyMemorySaveInstruction(
-        aiText,
-        message.guild?.id || "dm",
-        message.author?.id || "anon",
-        message.content || rawPrompt,
-      );
-      if (aiMemorySave) {
-        aiText = stripMemorySaveInstruction(aiText).trim();
-      }
+      aiText = stripMemorySaveInstruction(aiText);
 
       // Language retry: only for non-Latin script languages (Arabic, Russian, Japanese, Korean, Chinese)
       // when AI incorrectly responds in English. For Latin-script languages, trust the AI's judgment.
@@ -3154,27 +2789,17 @@ function createAiChatHandler(deps = {}) {
             channelId: message.channel?.id || "",
             messageId: message.id,
             preferredReplyLocale,
-            error: summarizeErr(langRetryErr),
           });
         }
       }
 
       if (isCorruptedOutput(aiText)) {
-        const preview = String(aiText || "").slice(0, 180);
         console.warn("[ai-chat] Corrupted model output detected", {
           guildId: message.guild?.id || "",
           channelId: message.channel?.id || "",
           messageId: message.id,
           provider: aiProviderUsed,
           model: aiModelUsed,
-          preview,
-        });
-        await logAiInput({
-          phase: "chatCorruption",
-          stage: "detected",
-          provider: aiProviderUsed,
-          model: aiModelUsed,
-          responsePreview: preview,
         });
 
         const recoveryMaxTokens = isLightChat
@@ -3203,13 +2828,6 @@ function createAiChatHandler(deps = {}) {
             recovered = true;
           }
         } catch (recoveryErr) {
-          await logAiInput({
-            phase: "chatCorruption",
-            stage: "recovery-error",
-            provider: aiProviderUsed,
-            model: aiModelUsed,
-            error: summarizeErr(recoveryErr),
-          });
         }
 
         if (!recovered) {
@@ -3239,24 +2857,10 @@ function createAiChatHandler(deps = {}) {
                 recovered = true;
               }
             } catch (retryAlternateErr) {
-              await logAiInput({
-                phase: "chatCorruption",
-                stage: "retry-alternate-error",
-                provider: alternateProvider,
-                model: "",
-                error: summarizeErr(retryAlternateErr),
-              });
             }
           }
         }
 
-        await logAiInput({
-          phase: "chatCorruption",
-          stage: recovered ? "recovered" : "unresolved",
-          provider: aiProviderUsed,
-          model: aiModelUsed,
-          responsePreview: String(aiText || "").slice(0, 180),
-        });
 
         if (!recovered) {
           aiText = FALLBACK_AI_REPLY_TEXT;
@@ -3305,38 +2909,6 @@ function createAiChatHandler(deps = {}) {
           if (isGuildContext && sendRes.messageId) {
             trackBotMessage({ id: sendRes.messageId }, "ai-edit");
           }
-          if (isGuildContext) {
-            try {
-              const embed = buildModLogEmbed({
-                title: "AI edited attachment",
-                moderator: message.author,
-                target: null,
-                reason: "AI attachment edit",
-                extraFields: [
-                  {
-                    name: "Channel",
-                    value: `${message.channel} (\`${message.channel.id}\`)`,
-                    inline: false,
-                  },
-                  {
-                    name: "User message",
-                    value: toEmbedFieldValue(message.content, {
-                      maxLength: 1024,
-                    }),
-                    inline: false,
-                  },
-                  { name: "Edited file", value: fileName, inline: true },
-                ],
-                color: 0x57f287,
-              });
-              await sendLogEmbed(
-                { guild: message.guild, config, getGuildConfig, client },
-                embed,
-              );
-            } catch (logErr) {
-              console.error("[ai-chat] Failed to send attachment-edit mod log embed", logErr);
-            }
-          }
           return;
         }
 
@@ -3373,7 +2945,6 @@ function createAiChatHandler(deps = {}) {
           const sanitizedReasons = sanitized.analysis?.reasons?.length
             ? [...sanitized.analysis.reasons]
             : ["unknown"];
-          let retryErr = null;
 
           // First retry with strict system prompt
           try {
@@ -3402,8 +2973,8 @@ function createAiChatHandler(deps = {}) {
               return;
             }
             aiText = sanitized.text;
-          } catch (e) {
-            retryErr = e;
+          } catch {
+            aiText = "";
           }
 
           // Second retry if first retry still failed - with even stricter instructions
@@ -3434,65 +3005,12 @@ function createAiChatHandler(deps = {}) {
                 return;
               }
               aiText = sanitized.text;
-            } catch (e) {
-              retryErr = e;
+            } catch {
+              aiText = "";
             }
           }
 
           if (!aiText) {
-            const reasonList = sanitized.analysis?.reasons?.length
-              ? sanitized.analysis.reasons.join(", ")
-              : "unknown";
-            const rawPreview = sanitized.analysis?.cleaned || "";
-            console.error(
-              "[ai-chat] Sanitizer produced empty output after retry",
-              {
-                guildId: message.guild?.id || "",
-                channelId: message.channel?.id || "",
-                messageId: message.id,
-                reasons: sanitized.analysis?.reasons || [],
-                retryError: retryErr ? summarizeErr(retryErr) : "",
-                rawPreview: rawPreview.slice(0, 260),
-              },
-            );
-
-            if (isGuildContext) {
-              try {
-                const embed = buildModLogEmbed({
-                  title: "AI output blocked",
-                  moderator: message.author,
-                  target: null,
-                  reason: `Sanitized (${reasonList})${retryErr ? " after retry" : ""}`,
-                  extraFields: [
-                    {
-                      name: "Channel",
-                      value: `${message.channel} (\`${message.channel.id}\`)`,
-                      inline: false,
-                    },
-                    {
-                      name: "User message",
-                      value: toEmbedFieldValue(message.content, {
-                        maxLength: 1024,
-                      }),
-                      inline: false,
-                    },
-                    {
-                      name: "Model output (raw)",
-                      value: toEmbedFieldValue(rawPreview, { maxLength: 1024 }),
-                      inline: false,
-                    },
-                  ],
-                  color: 0xed4245,
-                });
-                await sendLogEmbed(
-                  { guild: message.guild, config, getGuildConfig, client },
-                  embed,
-                );
-              } catch (logErr) {
-                console.error("[ai-chat] Failed to send output-blocked mod log embed", logErr);
-              }
-            }
-
             const sanitizedFallbackText = buildSanitizedFallbackText({
               reasons: sanitized.analysis?.reasons || [],
               wantsMemberFacts: wantsMemberFactsDisclosure,
@@ -3609,7 +3127,6 @@ function createAiChatHandler(deps = {}) {
             messageId: message.id,
             provider: aiProviderUsed,
             model: aiModelUsed,
-            preview: String(aiText || "").slice(0, 180),
           },
         );
         aiText = FALLBACK_AI_REPLY_TEXT;
@@ -3656,7 +3173,7 @@ function createAiChatHandler(deps = {}) {
       }
 
       let lastSendRes = { sent: false, reviewed: false };
-      const sendAttemptSummaries = [];
+      let sentAny = false;
       for (const part of toSend) {
         const sendOutcome = await sendAiReplyGuaranteed({
           content: part,
@@ -3684,112 +3201,27 @@ function createAiChatHandler(deps = {}) {
           trackBotMessage({ id: lastSendRes.messageId }, "ai-primary");
         }
 
-        sendAttemptSummaries.push({
-          sent: !!sendOutcome.sent,
-          mode: String(sendOutcome.mode || "unknown"),
-          primaryReviewed: !!sendOutcome?.primary?.reviewed,
-          primarySent: !!sendOutcome?.primary?.sent,
-          primaryError: String(sendOutcome?.primary?.error || ""),
-          finalError: String(sendOutcome?.finalError || ""),
-          fallbackSent: !!sendOutcome?.fallbackMessage,
-          contentPreview: String(part || "").slice(0, 180),
-        });
-
-        if (!sendOutcome.sent) {
-          console.error("[ai-send] Failed to send AI reply", {
-            guildId: message.guild?.id || "",
-            channelId: message.channel?.id || "",
-            messageId: message.id,
-            mode: sendOutcome.mode || "unknown",
-            primaryReviewed: !!sendOutcome?.primary?.reviewed,
-            primaryError: sendOutcome?.primary?.error || "",
-            finalError: sendOutcome?.finalError || "",
-            contentPreview: String(part || "").slice(0, 180),
-          });
-        }
-
+        if (sendOutcome.sent) sentAny = true;
         if (!sendOutcome.sent) break;
         if (sendOutcome.mode === "fallback") break;
       }
 
       if (
         isGuildContext &&
-        sendAttemptSummaries.some((attempt) => attempt.sent) &&
+        sentAny &&
         typeof recordAiResponse === "function"
       ) {
         recordAiResponse(message.guild);
       }
 
-      const configuredGroqModels =
-        typeof resolveGroqChatModels === "function"
-          ? resolveGroqChatModels()
-          : [];
-      const configuredHfModels =
-        typeof resolveHfChatModels === "function" ? resolveHfChatModels() : [];
-      let debugUploadResult = null;
-      if (aiDebugEnabled) {
-        const debugPayload = {
-          source: "ai-debug-placeholder",
-          guildName: message.guild?.name || "",
-          channelName: message.channel?.name || "",
-          triggerReason: String(
-            context.triggerReason ||
-              (context.isRandomTrigger ? "random" : "direct"),
-          ),
-          inferenceProviders,
-          selectedProvider: String(aiProviderUsed || ""),
-          selectedModel: String(aiModelUsed || ""),
-          providerAttempts,
-          configuredGroqModels,
-          configuredHfModels,
-          primaryProviderAttempts,
-          primaryFailure,
-          sendAttempts: sendAttemptSummaries,
-          userMessage: String(message.content || "").slice(0, 2500),
-          aiOutput: String(aiText || "").slice(0, 4500),
-        };
-
-        if (typeof uploadAiDebugLoadstring === "function") {
-          try {
-            debugUploadResult = await uploadAiDebugLoadstring(debugPayload);
-          } catch (err) {
-            debugUploadResult = {
-              ok: false,
-              error: summarizeErr(err),
-            };
-          }
-        } else {
-          debugUploadResult = {
-            ok: false,
-            error: "debug uploader unavailable",
-          };
-        }
-      }
     } finally {
-      if (isGuildContext && message.guild?.id) {
-        try {
-          const rawAiOutput = String(rawAiModelOutput || aiText || "");
-          const capturedThinking = extractThinking(rawAiOutput);
-          recordServerAiDebug(message.guild.id, {
-            guildId: message.guild.id,
-            channelId: message.channel?.id || "",
-            messageId: message.id || "",
-            author: {
-              id: message.author?.id || "",
-              tag: message.author?.tag || "",
-              username: message.author?.username || "",
-            },
-            userMessage: String(userText || message.content || ""),
-            provider: String(aiProviderUsed || ""),
-            model: String(aiModelUsed || ""),
-            thinking: capturedThinking,
-            skillsUsed: [...executedSkills],
-            rawOutput: rawAiOutput.slice(0, 3000),
-            finalReply: String(aiText || "").slice(0, 2000),
-            durationMs: Date.now() - (startedAt || Date.now()),
-            error: primaryFailure ? primaryFailure.error : null,
-          });
-        } catch {}
+      if (aiDebugEnabled && guildCfg.aiDebugEnabled) {
+        recordServerAiDebug(message.guild.id, {
+          provider: aiProviderUsed,
+          model: aiModelUsed,
+          durationMs: Date.now() - startedAt,
+          skillsUsed: executedSkills,
+        });
       }
       if (skillLoadingReaction) {
         try {

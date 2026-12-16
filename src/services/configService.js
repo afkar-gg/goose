@@ -54,7 +54,7 @@ function atomicWriteJsonSync(filePath, data) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}`;
   const serialized = JSON.stringify(data, null, 2);
-  fs.writeFileSync(tmpPath, serialized, 'utf8');
+  fs.writeFileSync(tmpPath, serialized, { encoding: 'utf8', mode: 0o600 });
   try {
     fs.renameSync(tmpPath, filePath);
   } catch {
@@ -629,6 +629,12 @@ function loadConfig() {
 
   for (const guildCfg of Object.values(cfg.guilds || {})) {
     if (!guildCfg || typeof guildCfg !== 'object') continue;
+    if (typeof guildCfg.byok?.apiKey === 'string' && !guildCfg.byok.apiKey.startsWith('enc:')) {
+      const { BYOK_ENCRYPTION_KEY } = require('./runtimeConfig');
+      if (BYOK_ENCRYPTION_KEY) {
+        guildCfg.byok.apiKey = encryptSecret(guildCfg.byok.apiKey, BYOK_ENCRYPTION_KEY);
+      }
+    }
     const rawRandomTriggerPercent = Number(guildCfg.aiRandomTriggerPercent);
     if (Number.isFinite(rawRandomTriggerPercent) && rawRandomTriggerPercent > MAX_AI_RANDOM_TRIGGER_PERCENT) {
       guildCfg.aiRandomTriggerPercent = DEFAULT_AI_RANDOM_TRIGGER_PERCENT;
@@ -652,6 +658,18 @@ function loadConfig() {
   // Persist normalized config.
   atomicWriteJsonSync(CONFIG_PATH, cfg);
   return cfg;
+}
+
+function removeGuildData(config, guildId) {
+  delete config.guilds[guildId];
+  delete config.responseLeaderboardStats?.[guildId];
+  delete config.aiServerLimits?.usage?.[guildId];
+  if (config.aiServerLimits?.unlimitedGuildIds) {
+    config.aiServerLimits.unlimitedGuildIds = config.aiServerLimits.unlimitedGuildIds.filter(id => id !== guildId);
+  }
+  if (config.responseLeaderboard?.guildId === guildId) config.responseLeaderboard = null;
+  config.responseLeaderboards = (config.responseLeaderboards || []).filter(entry => entry.guildId !== guildId);
+  saveConfig(config);
 }
 
 function saveConfig(config) {
@@ -876,7 +894,7 @@ function getGuildConfig(configOrGuildId, guildId) {
 
 function encryptSecret(text, secretKey) {
   if (!text) return '';
-  if (!secretKey) return text;
+  if (!secretKey) return '';
   const key = crypto.createHash('sha256').update(String(secretKey)).digest();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -887,11 +905,11 @@ function encryptSecret(text, secretKey) {
 
 function decryptSecret(text, secretKey) {
   if (!text || typeof text !== 'string') return '';
-  if (!text.startsWith('enc:')) return text;
-  if (!secretKey) return text;
+  if (!text.startsWith('enc:')) return '';
+  if (!secretKey) return '';
   try {
     const parts = text.split(':');
-    if (parts.length !== 4) return text;
+    if (parts.length !== 4) return '';
     const iv = Buffer.from(parts[1], 'hex');
     const tag = Buffer.from(parts[2], 'hex');
     const encrypted = Buffer.from(parts[3], 'hex');
@@ -900,7 +918,7 @@ function decryptSecret(text, secretKey) {
     decipher.setAuthTag(tag);
     return decipher.update(encrypted, null, 'utf8') + decipher.final('utf8');
   } catch {
-    return text;
+    return '';
   }
 }
 
@@ -933,9 +951,9 @@ function setGuildTier(guildId, tier, durationMs = 0) {
   return getGuildTier(guildId);
 }
 
-function setGuildByokKey(guildId, provider, apiKey) {
+function setGuildByokKey(guildId, provider, apiKey, config = loadConfig()) {
   const { BYOK_ENCRYPTION_KEY } = require('./runtimeConfig');
-  const config = loadConfig();
+  if (!BYOK_ENCRYPTION_KEY) return false;
   const g = getGuildConfig(config, guildId);
   const p = String(provider || '').trim().toLowerCase();
   const k = String(apiKey || '').trim();
@@ -949,8 +967,7 @@ function setGuildByokKey(guildId, provider, apiKey) {
   return true;
 }
 
-function removeGuildByokKey(guildId) {
-  const config = loadConfig();
+function removeGuildByokKey(guildId, config = loadConfig()) {
   const g = getGuildConfig(config, guildId);
   if (g.byok) {
     delete g.byok;
@@ -966,6 +983,7 @@ function getGuildByokKey(guildId) {
   const g = getGuildConfig(config, guildId);
   if (!g.byok || !g.byok.apiKey) return null;
   const rawKey = decryptSecret(g.byok.apiKey, BYOK_ENCRYPTION_KEY);
+  if (!rawKey) return null;
   return {
     provider: g.byok.provider,
     apiKey: rawKey,
@@ -1066,6 +1084,7 @@ module.exports = {
   clampOcrTemperature,
   loadConfig,
   saveConfig,
+  removeGuildData,
   getGuildConfig,
   normalizeBlacklistContainer,
   normalizeBlacklistConfig,

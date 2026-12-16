@@ -9,6 +9,8 @@
 
 ## Configuration
 
+Follow the [privacy checklist](PRIVACY.md) before enabling inference or accepting server keys.
+
 Choose one source per setting. The runtime reader checks root `config.json` first, then the process environment. Node loads missing environment variables from `.env` on `npm start`. Omit unused JSON properties because blank strings can shadow environment values. Restart after editing. [The JSON example](../config.example.json) lists settings.
 
 | Setting | Purpose |
@@ -18,6 +20,7 @@ Choose one source per setting. The runtime reader checks root `config.json` firs
 | `EXEMPT_USER_ID` | Optional account exempt from applicable moderation checks |
 | `ADMIN_BOT_TOKEN` | Optional second bot for admin commands. Otherwise those commands register on the main bot. |
 | `TERMS_URL`, `PRIVACY_URL` | Your deployment's public HTTPS policy pages. Without links, the agreement shows the built-in rules. |
+| `AI_INFERENCE_ONLY_PROVIDERS` | Empty by default. Comma-separated providers reviewed for inference-only use. |
 | `GROQ_API_KEY`, `HUGGINGFACE_API_KEY` | Optional chat providers. Pick supported models using the corresponding chat model settings. |
 | `GEMINI_API_KEY`, `GEMINI_CHAT_MODEL` | Chat and media use Google's Gemini API directly. Review [Google’s terms](https://ai.google.dev/gemini-api/terms), including age and data use restrictions, before enabling it. |
 | `WEB_SEARCH_API_KEY` | Optional Serper integration |
@@ -27,7 +30,7 @@ Set the matching queue URL and token only if you operate a Groq or Hugging Face 
 
 ## Data and privacy
 
-Give the bot a private, writable `data/` directory. It creates runtime configuration, guild settings, usage records, memory, graph statistics and logs there. Managed keys can appear in plain text. Keep this directory, environment files and backups outside Git, restrict access to the service account and encrypt backups. The tracked data example is illustrative.
+Give the bot a private, writable `data/` directory. It creates runtime configuration, guild settings, usage records, graph statistics and logs there. Managed keys can appear in plain text. Keep this directory, environment files and backups outside Git, restrict access to the service account and encrypt backups. The tracked data example is illustrative.
 
 Review AI, search, external status checks, logs and retention before deployment. AI can forward message context, member information and attachments to providers. Tell members which services you use and how to request removal. Fork operators provide their own policies and support.
 
@@ -44,4 +47,4 @@ The owner can run `s.botupdate` or `s.reload` for code-only changes. Use a resta
 - **Missing token**. Run from the project directory and check the spelling of `DISCORD_TOKEN`.
 - **Disallowed intents**. Check all three privileged intents on the application that owns the token.
 - **Missing commands**. Verify installation scopes, registration logs and channel permissions.
-- **No AI reply**. Check provider configuration, model access, limits and server routing with `/airouting`.
+- **No AI reply**. Check the provider allowlist, configuration, model access, limits and server routing with `/airouting`.

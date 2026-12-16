@@ -54,7 +54,7 @@ async function handleTranslateCommand({
         targetLanguage = requestedLang;
       }
     } catch (err) {
-      console.error('Failed to fetch referenced message for translate:', err);
+      console.error('Failed to fetch referenced message for translate');
     }
   } else {
     if (args.length >= 2) {

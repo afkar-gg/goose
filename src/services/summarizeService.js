@@ -97,7 +97,7 @@ async function fetchChannelMessagesForSummary({ channel, limit = 200, afterMessa
       fetchedMessages = Array.from(collection.values()).reverse();
     }
   } catch (err) {
-    console.error('Failed to fetch messages for summary:', err);
+    console.error('Failed to fetch messages for summary');
   }
 
   return fetchedMessages;

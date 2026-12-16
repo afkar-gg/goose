@@ -167,13 +167,7 @@ async function logErrorToGlobalLog({ client, config, error, context = '', source
     const globalChannel = await client.channels.fetch(globalLogChannelId).catch(() => null);
     if (!globalChannel || !globalChannel.isTextBased()) return;
 
-    const errMsg = error?.stack || error?.message || String(error || 'Unknown error');
-    const sanitizedErrMsg = errMsg
-      .replace(/gsk_[a-zA-Z0-9_-]{16,}/g, 'gsk_***')
-      .replace(/sk-[a-zA-Z0-9_-]{20,}/g, 'sk-***')
-      .replace(/hf_[a-zA-Z0-9_-]{20,}/g, 'hf_***');
-
-    const truncatedErr = sanitizedErrMsg.length > 1000 ? `${sanitizedErrMsg.slice(0, 997)}...` : sanitizedErrMsg;
+    const errorSummary = error instanceof TypeError ? 'TypeError' : 'Request failed';
     const errorTitle = String(context || source || 'Error').slice(0, 100);
 
     const embed = new EmbedBuilder()
@@ -194,11 +188,11 @@ async function logErrorToGlobalLog({ client, config, error, context = '', source
         }
       }
     }
-    embed.addFields({ name: 'Error Details', value: `\`\`\`js\n${truncatedErr}\n\`\`\``, inline: false });
+    embed.addFields({ name: 'Error Details', value: `\`\`\`js\n${errorSummary}\n\`\`\``, inline: false });
 
     if (!hasEmbedLinksPermission(globalChannel, client.user)) {
       await globalChannel.send({
-        content: `**Error: ${errorTitle}**\n${context ? `**Context:** \`${context}\`\n` : ''}\`\`\`js\n${truncatedErr}\n\`\`\``,
+        content: `**Error: ${errorTitle}**\n${context ? `**Context:** \`${context}\`\n` : ''}\`\`\`js\n${errorSummary}\n\`\`\``,
       }).catch(() => {});
     } else {
       await globalChannel.send({
@@ -206,7 +200,7 @@ async function logErrorToGlobalLog({ client, config, error, context = '', source
       }).catch(() => {});
     }
   } catch (err) {
-    console.error('Failed to log error to global log:', err);
+    console.error('Failed to log error to global log');
   }
 }
 
@@ -222,8 +216,7 @@ async function logCommandErrorToGlobalLog({ client, config, command, error } = {
     const globalChannel = await client.channels.fetch(globalLogChannelId).catch(() => null);
     if (!globalChannel || !globalChannel.isTextBased()) return;
 
-    const errMsg = error?.stack || error?.message || String(error || 'Unknown error');
-    const truncatedErr = errMsg.length > 1000 ? `${errMsg.slice(0, 997)}...` : errMsg;
+    const errorSummary = error instanceof TypeError ? 'TypeError' : 'Request failed';
     const cmdName = String(command || 'unknown').slice(0, 100);
 
     const embed = new EmbedBuilder()
@@ -232,12 +225,12 @@ async function logCommandErrorToGlobalLog({ client, config, command, error } = {
       .setTimestamp(new Date())
       .addFields(
         { name: 'Command', value: `\`${cmdName}\``, inline: true },
-        { name: 'Error', value: `\`\`\`js\n${truncatedErr}\n\`\`\``, inline: false },
+        { name: 'Error', value: `\`\`\`js\n${errorSummary}\n\`\`\``, inline: false },
       );
 
     if (!hasEmbedLinksPermission(globalChannel, client.user)) {
       await globalChannel.send({
-        content: `**Command Execution Error**\n**Command:** \`${cmdName}\`\n**Error:**\n\`\`\`js\n${truncatedErr}\n\`\`\``,
+        content: `**Command Execution Error**\n**Command:** \`${cmdName}\`\n**Error:**\n\`\`\`js\n${errorSummary}\n\`\`\``,
       }).catch(() => {});
     } else {
       await globalChannel.send({
@@ -245,7 +238,7 @@ async function logCommandErrorToGlobalLog({ client, config, command, error } = {
       }).catch(() => {});
     }
   } catch (err) {
-    console.error('Failed to log command error to global log:', err);
+    console.error('Failed to log command error to global log');
   }
 }
 

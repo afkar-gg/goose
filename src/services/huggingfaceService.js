@@ -1,3 +1,4 @@
+const { inferenceRequest } = require('./inferenceRequest');
 const HF_CHAT_URL = 'https://router.huggingface.co/v1/chat/completions';
 const HF_MODELS_URL = 'https://huggingface.co/api/models';
 const KIMI_MODEL_PREFIX = 'moonshotai/kimi-k2';
@@ -77,7 +78,7 @@ async function huggingfaceChatCompletion({
   }
 
   try {
-    const res = await fetch(HF_CHAT_URL, {
+    const res = await inferenceRequest('huggingface', HF_CHAT_URL, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -114,7 +115,7 @@ async function huggingfaceChatCompletion({
     const content = parseOpenAiText(data?.choices?.[0]?.message?.content);
     if (!content && shouldRetryEmptyChatContent({ model, maxTokens: normalizedMaxTokens })) {
       payload.max_tokens = resolveEmptyChatContentRetryMaxTokens(model);
-      const retryRes = await fetch(HF_CHAT_URL, {
+      const retryRes = await inferenceRequest('huggingface', HF_CHAT_URL, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -195,7 +196,7 @@ async function runVisionPrompt({
   const dataUrl = `data:${safeMime};base64,${imageBuffer.toString('base64')}`;
 
   try {
-    const res = await fetch(HF_CHAT_URL, {
+    const res = await inferenceRequest('huggingface', HF_CHAT_URL, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,

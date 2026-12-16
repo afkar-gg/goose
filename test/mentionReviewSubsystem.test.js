@@ -36,7 +36,6 @@ test('non-mod non-creator cannot approve/reject mention review', async () => {
   subsystem.pendingMentionReviews.set('r1', {
     id: 'r1',
     guildId: 'g1',
-    reviewMessages: [],
     targetChannelId: 'c1',
     replyToMessageId: null,
     requestedById: 'u2',
@@ -71,7 +70,6 @@ test('creator can approve/reject mention review without mod permission', async (
   subsystem.pendingMentionReviews.set('r2', {
     id: 'r2',
     guildId: 'g1',
-    reviewMessages: [],
     targetChannelId: 'c1',
     replyToMessageId: null,
     requestedById: 'u2',
@@ -211,4 +209,32 @@ test('createMentionReviewSubsystem uses safe defaults and sends message when dan
   assert.equal(res.sent, true);
   assert.equal(res.reviewed, false);
   assert.equal(sentPayload.content, 'safe hello');
+});
+
+test('approval delivers the original text and clears the review copy', async () => {
+  let delivered;
+  let edited;
+  const target = { isTextBased: () => true, send: async payload => { delivered = payload; } };
+  const review = {
+    isTextBased: () => true,
+    messages: { fetch: async () => ({ edit: async payload => { edited = payload; } }) },
+  };
+  const subsystem = createMentionReviewSubsystem(buildDeps({
+    client: {
+      guilds: { fetch: async () => ({ channels: { fetch: async () => target } }) },
+      channels: { fetch: async () => review },
+    },
+    hasModPermission: () => true,
+    buildMentionReviewEmbedForScope: ({ content }) => ({ content }),
+  }));
+  subsystem.pendingMentionReviews.set('r', {
+    guildId: 'g', targetChannelId: 'c', content: 'original text',
+    reviewMessage: { channelId: 'log', messageId: 'm' },
+  });
+  await subsystem.handleButtonInteraction({
+    customId: 'mentionReview:approve:r', user: { id: 'mod' }, reply: async () => {},
+  });
+  assert.equal(delivered.content, 'original text');
+  assert.equal(edited.embeds[0].content, '(cleared)');
+  assert.equal(subsystem.pendingMentionReviews.size, 0);
 });

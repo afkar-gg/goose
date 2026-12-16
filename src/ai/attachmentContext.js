@@ -134,7 +134,7 @@ function createAttachmentContextBuilder({
         try {
           buf = await fetchAttachmentBuffer(attachment.url);
         } catch (e) {
-          console.error(`[attachments] failed to fetch text attachment ${attachment.name}:`, String(e?.message || e));
+          console.error('[attachments] failed to fetch text attachment');
         }
         if (!buf) {
           result.blocked.push({ name: attachment.name || 'attachment' });

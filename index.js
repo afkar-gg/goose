@@ -4,7 +4,7 @@ const { logErrorToGlobalLog } = require('./src/services/logService');
 let activeBot = null;
 
 process.on('unhandledRejection', (reason) => {
-  console.error('[process] Unhandled promise rejection:', reason);
+  console.error('[process] Unhandled promise rejection');
   if (activeBot?.client) {
     logErrorToGlobalLog({
       client: activeBot.client,
@@ -16,7 +16,7 @@ process.on('unhandledRejection', (reason) => {
 });
 
 process.on('uncaughtException', (err) => {
-  console.error('[process] Uncaught exception:', err);
+  console.error('[process] Uncaught exception');
   if (activeBot?.client) {
     logErrorToGlobalLog({
       client: activeBot.client,
@@ -58,6 +58,6 @@ async function bootstrap() {
 }
 
 bootstrap().catch((err) => {
-  console.error('Bot failed to start:', err);
+  console.error('Bot failed to start');
   process.exitCode = 1;
 });

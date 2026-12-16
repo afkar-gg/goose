@@ -1,4 +1,4 @@
-const { Client, GatewayIntentBits, Partials, REST, Routes } = require('discord.js');
+const { Client, Options, GatewayIntentBits, Partials, REST, Routes } = require('discord.js');
 const {
   buildAdminSlashCommands,
   resolveAdminLegacyCommand,
@@ -79,6 +79,7 @@ function createAdminBot({ token, onInteraction } = {}) {
   if (!token) return null;
 
   const client = new Client({
+    makeCache: Options.cacheWithLimits({ MessageManager: 0, GuildMemberManager: 0 }),
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.DirectMessages],
     partials: [Partials.Channel],
   });
