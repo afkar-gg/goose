@@ -1,0 +1,15 @@
+name: Feature request
+description: Suggest a change to Goose
+body:
+  - type: textarea
+    attributes:
+      label: What are you trying to do?
+      description: Describe the problem without including private data.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How would you like Goose to behave?
+      description: Include a sample command and response if useful.
+    validations:
+      required: true

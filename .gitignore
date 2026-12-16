@@ -1,0 +1,17 @@
+node_modules/
+*.log
+*.log.*
+.env
+.env.*
+!.env.example
+config.json
+config.json.*
+*.save
+*.bak*
+data/*
+!data/config.example.json
+.qwen/
+.agents/
+.codex/
+.DS_Store
+submodules/

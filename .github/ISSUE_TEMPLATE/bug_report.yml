@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a reproducible problem with Goose
+body:
+  - type: markdown
+    attributes:
+      value: Remove tokens, private messages and Discord IDs. Report security issues privately.
+  - type: input
+    attributes:
+      label: Goose commit, Node version and OS
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How can we reproduce this?
+      description: Include the command, relevant settings and steps using dummy data.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What did you expect and what happened instead?
+    validations:
+      required: true

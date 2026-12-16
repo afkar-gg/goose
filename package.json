@@ -1,0 +1,30 @@
+{
+  "name": "dcbot",
+  "version": "0.8.0",
+  "private": true,
+  "description": "Self-hosted Discord bot for AI chat, translation and moderation",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env index.js",
+    "test": "node --test",
+    "test:real": "node --env-file-if-exists=.env scripts/live-check.js"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.0.9",
+    "chart.js": "^4.5.1",
+    "discord.js": "^14.17.3"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.9.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/afkar-gg/goose.git"
+  },
+  "homepage": "https://github.com/afkar-gg/goose",
+  "bugs": {
+    "url": "https://github.com/afkar-gg/goose/issues"
+  }
+}
